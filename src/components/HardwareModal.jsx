@@ -122,6 +122,36 @@ export default function HardwareModal({
     }
   };
 
+  const handlePaste = async (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          const optimized = await optimizeImageFile(file);
+          if (optimized) {
+            setImage(optimized);
+            setImageZoom(1);
+            setImageLoadError(false);
+            setShowUrlInput(false);
+          }
+          return;
+        }
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onWindowPaste = (e) => {
+      handlePaste(e);
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [isOpen]);
+
   const handleDrop = async (e) => {
     e.preventDefault();
     setIsDragging(false);
@@ -322,7 +352,7 @@ export default function HardwareModal({
                   <div className="flex flex-col items-center text-center p-2 text-slate-400 dark:text-slate-500">
                     <Icon name="add" className="text-3xl text-slate-400 dark:text-slate-500 mb-1" />
                     <span className="text-[11px] font-semibold leading-tight px-2">
-                      Drop / Click to Upload
+                      Drop, Paste, or Click to Upload
                     </span>
                   </div>
                 )}

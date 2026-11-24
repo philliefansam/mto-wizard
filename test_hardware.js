@@ -223,14 +223,82 @@ async function run() {
 
   await page.screenshot({ path: path.join(screenshotDir, 'hw_2_section_rendered.png') });
 
-  // 8. Test Load Demo button to verify Demo hardware is included
-  console.log('8. Testing Load Demo with sample hardware...');
+  // 7b. Test Copy for Email bakes hardware image into a square PNG data URI
+  console.log('7b. Testing Copy for Email baked hardware image...');
+  await page.evaluate(() => {
+    window.__capturedEmailHtml = '';
+    window.ClipboardItem = class {
+      constructor(items) {
+        this.items = items;
+      }
+    };
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        write: async (clipboardItems) => {
+          const htmlBlob = clipboardItems[0]?.items?.['text/html'];
+          if (htmlBlob) {
+            window.__capturedEmailHtml = await htmlBlob.text();
+          }
+        },
+        writeText: async () => {},
+      },
+    });
+    const btns = Array.from(document.querySelectorAll('button'));
+    const copyBtn = btns.find(b => b.textContent.includes('Copy for Email'));
+    if (copyBtn) copyBtn.click();
+  });
+  await new Promise(r => setTimeout(r, 400));
+  const emailCheck = await page.evaluate(async () => {
+    const html = window.__capturedEmailHtml || '';
+    const match = html.match(/src="(data:image\/png;base64,[^"]+)"/);
+    let imgDims = null;
+    if (match) {
+      imgDims = await new Promise((resolve) => {
+        const im = new Image();
+        im.onload = () => resolve({ width: im.width, height: im.height });
+        im.onerror = () => resolve(null);
+        im.src = match[1];
+      });
+    }
+    return {
+      hasHtml: html.length > 0,
+      hasPngDataUri: html.includes('data:image/png;base64,'),
+      hasExplicitCssSize: html.includes('width: 32px; height: 32px;'),
+      hasObjectFitContain: html.includes('object-fit: contain'),
+      imgDims,
+    };
+  });
+  console.log('Copy for Email HTML check:', emailCheck);
+  if (
+    !emailCheck.hasHtml ||
+    !emailCheck.hasPngDataUri ||
+    !emailCheck.hasExplicitCssSize ||
+    emailCheck.hasObjectFitContain ||
+    !emailCheck.imgDims ||
+    emailCheck.imgDims.width !== 32 ||
+    emailCheck.imgDims.height !== 32
+  ) {
+    throw new Error(`Unexpected Copy for Email HTML image output: ${JSON.stringify(emailCheck)}`);
+  }
+
+  // 8. Test Demo button and verify Purchasing Totals (By Material & Size) breakdown
+  console.log('8. Testing Demo with sample MTO items & hardware...');
   await page.evaluate(() => {
     const btns = Array.from(document.querySelectorAll('button'));
-    const demoBtn = btns.find(b => b.textContent.includes('Load Demo') || b.title?.includes('Demo'));
+    const demoBtn = btns.find(b => b.textContent.trim().endsWith('Demo') || b.title?.includes('Demo'));
     if (demoBtn) demoBtn.click();
   });
   await new Promise(r => setTimeout(r, 500));
+
+  const summaryCheck = await page.evaluate(() => {
+    const tfoot = document.querySelector('.print-container tfoot');
+    return tfoot ? tfoot.innerText : '';
+  });
+  console.log('Purchasing Totals tfoot text:\n', summaryCheck);
+  if (!summaryCheck.toUpperCase().includes('PURCHASING TOTALS (BY MATERIAL & SIZE)')) {
+    throw new Error(`Expected Purchasing Totals (By Material & Size) in tfoot, got: ${summaryCheck}`);
+  }
 
   const demoHwCount = await page.evaluate(() => {
     const rows = document.querySelectorAll('section tbody tr');

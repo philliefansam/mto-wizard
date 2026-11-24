@@ -11,6 +11,7 @@ import {
   formatHardwareDescription,
   formatHardwareFullLine,
 } from '../utils/mtoFormatter';
+import { bakeSquareThumbnail } from '../utils/imageUtils';
 
 export default function MtoDocumentPanel({
   jobData,
@@ -171,65 +172,40 @@ export default function MtoDocumentPanel({
   // Calculate Purchasing Component Breakdown
   const breakdown = calculateComponentBreakdown(mtoItems);
 
-  // Detailed Sheet & Purchasing Statistics calculation
-  // Laid-Up 2S consumes 2 decorative laminate sheets per substrate
-  // Laid-Up 1S (Face + Backer) consumes 1 decorative laminate sheet to order (backer is stocked in shop)
-  const sheetStats = useMemo(() => {
-    let laidUpPanels = 0;
-    let laidUpLaminateSheets = 0;
-    let coreSubstrates = 0;
-    let looseLaminateSheets = 0;
-    let backerSheetsFromStock = 0;
-    let solidSurfaceSheets = 0;
-    let otherSheets = 0;
-
-    for (const item of mtoItems) {
-      const qty = Number(item.qty) || 0;
-      if (qty <= 0) continue;
-
-      const cat = item.category;
-      const sides = (item.sides || '').trim().toUpperCase();
-
-      if (cat === 'laid_up') {
-        laidUpPanels += qty;
-        coreSubstrates += qty;
-        if (sides === 'RAW CORE ONLY' || sides === 'RAW CORE') {
-          // No laminate faces needed
-        } else if (sides === '1S' || sides === 'FACE + BACKER' || sides.includes('1S') || sides.includes('BACKER')) {
-          laidUpLaminateSheets += qty * 1; // 1 decorative face sheet to order
-          backerSheetsFromStock += qty * 1; // 1 backer sheet from in-house stock
-        } else {
-          // 2S (Face + Back): 2 decorative laminate sheets per laminated substrate
-          laidUpLaminateSheets += qty * 2;
-        }
-      } else if (cat === 'loose') {
-        looseLaminateSheets += qty;
-      } else if (cat === 'solid_surface') {
-        solidSurfaceSheets += qty;
-      } else {
-        otherSheets += qty;
-      }
-    }
-
-    const totalLaminateSheets = laidUpLaminateSheets + looseLaminateSheets;
-
-    return {
-      laidUpPanels,
-      laidUpLaminateSheets,
-      coreSubstrates,
-      looseLaminateSheets,
-      backerSheetsFromStock,
-      solidSurfaceSheets,
-      otherSheets,
-      totalLaminateSheets,
-    };
-  }, [mtoItems]);
-
-  // Total raw line item quantity
-  const totalSheetsCount = sheetStats.totalLaminateSheets;
+  // Unified purchasing summary rows grouped by exact material, thickness, and size
+  const purchasingSummaryRows = useMemo(() => {
+    const rows = [];
+    breakdown.laminates.forEach((l) => {
+      const isStock = l.description.includes('[Shop Stock]');
+      rows.push({
+        qty: l.qty,
+        description: l.description.replace(' [Shop Stock]', ''),
+        kind: isStock
+          ? 'Backer (Shop Stock)'
+          : l.qty === 1
+          ? 'Laminate Sheet'
+          : 'Laminate Sheets',
+      });
+    });
+    breakdown.substrates.forEach((s) => {
+      rows.push({
+        qty: s.qty,
+        description: s.description,
+        kind: s.qty === 1 ? 'Core Board' : 'Core Boards',
+      });
+    });
+    breakdown.solidSurfaces.forEach((ss) => {
+      rows.push({
+        qty: ss.qty,
+        description: ss.description,
+        kind: ss.qty === 1 ? 'Solid Surface Sheet' : 'Solid Surface Sheets',
+      });
+    });
+    return rows;
+  }, [breakdown]);
 
   // Build universally compatible email data (Native Outlook HTML Table + Clean Columnar Plain Text)
-  const buildUniversalEmailData = () => {
+  const buildUniversalEmailData = (bakedImagesById = {}) => {
     const isStandard = activeView === 'standard';
     const itemsToExport = isStandard
       ? mtoItems.map((it) => ({
@@ -282,58 +258,11 @@ export default function MtoDocumentPanel({
       '----------------------------------------------------------------------',
     ];
 
-    if (isStandard) {
-      textLines.push('SHEET & PANEL BREAKDOWN:');
-      if (sheetStats.laidUpPanels > 0) {
-        textLines.push(
-          `  • Laid-Up Panels:        ${sheetStats.laidUpPanels} panels (${sheetStats.laidUpLaminateSheets} face laminate sheets to order${sheetStats.backerSheetsFromStock > 0 ? ` + ${sheetStats.backerSheetsFromStock} backer from shop stock` : ''})`
-        );
-      }
-      if (sheetStats.looseLaminateSheets > 0) {
-        textLines.push(
-          `  • Loose Laminate:        ${sheetStats.looseLaminateSheets} sheets (plain sheets)`
-        );
-      }
-      if (sheetStats.solidSurfaceSheets > 0) {
-        textLines.push(
-          `  • Solid Surface:         ${sheetStats.solidSurfaceSheets} sheet${sheetStats.solidSurfaceSheets === 1 ? '' : 's'}`
-        );
-      }
-      if (sheetStats.otherSheets > 0) {
-        textLines.push(
-          `  • Other Materials:       ${sheetStats.otherSheets} sheet${sheetStats.otherSheets === 1 ? '' : 's'}`
-        );
-      }
-      textLines.push('----------------------------------------------------------------------');
-      textLines.push('PURCHASING TOTALS:');
-      textLines.push(
-        `  • Total Laminate Sheets: ${sheetStats.totalLaminateSheets} sheets (${sheetStats.laidUpLaminateSheets} layup faces + ${sheetStats.looseLaminateSheets} loose)`
-      );
-      if (sheetStats.coreSubstrates > 0) {
-        textLines.push(
-          `  • Raw Core Substrates:   ${sheetStats.coreSubstrates} panel${sheetStats.coreSubstrates === 1 ? '' : 's'}`
-        );
-      }
-      if (sheetStats.backerSheetsFromStock > 0) {
-        textLines.push(
-          `  • Shop Stock Backer:     ${sheetStats.backerSheetsFromStock} sheet${sheetStats.backerSheetsFromStock === 1 ? '' : 's'} (from internal inventory)`
-        );
-      }
-      if (sheetStats.solidSurfaceSheets > 0) {
-        textLines.push(
-          `  • Solid Surface Slabs:   ${sheetStats.solidSurfaceSheets} sheet${sheetStats.solidSurfaceSheets === 1 ? '' : 's'}`
-        );
-      }
-    } else {
-      textLines.push('PURCHASING TOTALS:');
-      textLines.push(`  • Raw Core Substrates:   ${sheetStats.coreSubstrates} panels`);
-      textLines.push(`  • Total Laminate Sheets: ${sheetStats.totalLaminateSheets} sheets to order`);
-      if (sheetStats.backerSheetsFromStock > 0) {
-        textLines.push(`  • Shop Stock Backer:     ${sheetStats.backerSheetsFromStock} sheets (internal stock)`);
-      }
-      if (sheetStats.solidSurfaceSheets > 0) {
-        textLines.push(`  • Solid Surface Slabs:   ${sheetStats.solidSurfaceSheets} sheet${sheetStats.solidSurfaceSheets === 1 ? '' : 's'}`);
-      }
+    if (purchasingSummaryRows.length > 0) {
+      textLines.push('PURCHASING TOTALS (BY MATERIAL & SIZE):');
+      purchasingSummaryRows.forEach((row) => {
+        textLines.push(`  • ${String(row.qty).padEnd(4)}  ${row.description} — ${row.kind}`);
+      });
     }
     textLines.push('======================================================================');
 
@@ -367,6 +296,29 @@ export default function MtoDocumentPanel({
       )
       .join('');
 
+    const tfootHtml =
+      purchasingSummaryRows.length > 0
+        ? `
+          <tfoot>
+            <tr style="background-color: #f1f5f9; font-weight: bold;">
+              <td colspan="2" style="padding: 6px 12px; border: 1px solid #94a3b8; color: #475569; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; background-color: #f1f5f9;">
+                Purchasing Totals (By Material &amp; Size)
+              </td>
+            </tr>
+            ${purchasingSummaryRows
+              .map(
+                (row) => `
+            <tr style="background-color: #eff6ff; font-size: 13px;">
+              <td width="70" align="center" style="padding: 7px 12px; border: 1px solid #94a3b8; text-align: center; font-weight: bold; width: 70px; color: #1d4ed8; background-color: #eff6ff;">${row.qty}</td>
+              <td align="left" style="padding: 7px 12px; border: 1px solid #94a3b8; text-align: left; color: #0f172a; background-color: #eff6ff;">
+                <strong>${escapeHtml(row.description)}</strong> <span style="color: #475569;">&mdash; ${escapeHtml(row.kind)}</span>
+              </td>
+            </tr>`
+              )
+              .join('')}
+          </tfoot>`
+        : '';
+
     let hardwareHtml = '';
     if (hardwareItems.length > 0) {
       const hwRows = hardwareItems
@@ -375,13 +327,13 @@ export default function MtoDocumentPanel({
           const sizeHtml = hw.size ? `-[${escapeHtml(hw.size)}]` : '';
           const colorHtml = hw.color ? `-[${escapeHtml(hw.color)}]` : '';
           const safeHref = sanitizeUrl(hw.url, false);
-          const safeImgSrc = sanitizeUrl(hw.image, true);
+          const safeImgSrc = sanitizeUrl(bakedImagesById[hw.id] || hw.image, true);
           const nameHtml = safeHref
             ? `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: underline; font-weight: bold;">[${escapeHtml(hw.name)}]</a>`
             : `<strong>[${escapeHtml(hw.name)}]</strong>`;
 
           const imgHtml = safeImgSrc
-            ? `<img src="${escapeHtml(safeImgSrc)}" width="32" height="32" style="vertical-align: middle; margin-right: 8px; border-radius: 4px; border: 1px solid #cbd5e1; object-fit: contain; background-color: #ffffff;" alt="${escapeHtml(hw.name)}" />`
+            ? `<img src="${escapeHtml(safeImgSrc)}" width="32" height="32" style="width: 32px; height: 32px; vertical-align: middle; margin-right: 8px; border-radius: 4px; border: 1px solid #cbd5e1;" alt="${escapeHtml(hw.name)}" />`
             : '';
 
           return `
@@ -433,47 +385,7 @@ export default function MtoDocumentPanel({
           <tbody>
             ${htmlRows}
           </tbody>
-          <tfoot>
-            <tr style="background-color: #f1f5f9; font-weight: bold;">
-              <td colspan="2" style="padding: 6px 12px; border: 1px solid #94a3b8; color: #475569; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; background-color: #f1f5f9;">
-                Takeoff Breakdown &amp; Purchasing Totals
-              </td>
-            </tr>
-            ${sheetStats.laidUpPanels > 0 ? `
-            <tr style="background-color: #ffffff; font-size: 12px; color: #1e293b;">
-              <td width="70" align="center" style="padding: 6px 12px; border: 1px solid #cbd5e1; text-align: center; font-weight: bold; width: 70px;">${sheetStats.laidUpPanels}</td>
-              <td align="left" style="padding: 6px 12px; border: 1px solid #cbd5e1; text-align: left;">
-                <strong>Laid-Up Panels</strong> &mdash; <strong>${sheetStats.laidUpLaminateSheets}</strong> face laminate sheets to order${sheetStats.backerSheetsFromStock > 0 ? ` (+ ${sheetStats.backerSheetsFromStock} backer from shop stock)` : ''} + <strong>${sheetStats.coreSubstrates}</strong> raw core ${sheetStats.coreSubstrates === 1 ? 'board' : 'boards'}
-              </td>
-            </tr>` : ''}
-            ${sheetStats.looseLaminateSheets > 0 ? `
-            <tr style="background-color: #ffffff; font-size: 12px; color: #1e293b;">
-              <td width="70" align="center" style="padding: 6px 12px; border: 1px solid #cbd5e1; text-align: center; font-weight: bold; width: 70px;">${sheetStats.looseLaminateSheets}</td>
-              <td align="left" style="padding: 6px 12px; border: 1px solid #cbd5e1; text-align: left;">
-                <strong>Loose Laminate Sheets</strong> (Plain sheets)
-              </td>
-            </tr>` : ''}
-            ${sheetStats.solidSurfaceSheets > 0 ? `
-            <tr style="background-color: #ffffff; font-size: 12px; color: #1e293b;">
-              <td width="70" align="center" style="padding: 6px 12px; border: 1px solid #cbd5e1; text-align: center; font-weight: bold; width: 70px;">${sheetStats.solidSurfaceSheets}</td>
-              <td align="left" style="padding: 6px 12px; border: 1px solid #cbd5e1; text-align: left;">
-                <strong>Solid Surface</strong> ${sheetStats.solidSurfaceSheets === 1 ? 'Sheet' : 'Sheets'}
-              </td>
-            </tr>` : ''}
-            ${sheetStats.otherSheets > 0 ? `
-            <tr style="background-color: #ffffff; font-size: 12px; color: #1e293b;">
-              <td width="70" align="center" style="padding: 6px 12px; border: 1px solid #cbd5e1; text-align: center; font-weight: bold; width: 70px;">${sheetStats.otherSheets}</td>
-              <td align="left" style="padding: 6px 12px; border: 1px solid #cbd5e1; text-align: left;">
-                <strong>Other Materials</strong>
-              </td>
-            </tr>` : ''}
-            <tr style="background-color: #eff6ff; font-weight: bold; font-size: 13px;">
-              <td width="70" align="center" style="padding: 8px 12px; border: 1px solid #94a3b8; text-align: center; font-weight: bold; width: 70px; color: #1d4ed8; background-color: #eff6ff;">${sheetStats.totalLaminateSheets}</td>
-              <td align="left" style="padding: 8px 12px; border: 1px solid #94a3b8; text-align: left; font-weight: bold; color: #1d4ed8; background-color: #eff6ff;">
-                TOTAL LAMINATE SHEETS TO ORDER ${sheetStats.laidUpLaminateSheets > 0 && sheetStats.looseLaminateSheets > 0 ? `(${sheetStats.laidUpLaminateSheets} layup faces + ${sheetStats.looseLaminateSheets} loose)` : ''}
-              </td>
-            </tr>
-          </tfoot>
+          ${tfootHtml}
         </table>
         ${hardwareHtml}
       </div>
@@ -482,9 +394,21 @@ export default function MtoDocumentPanel({
     return { plainText, htmlContent };
   };
 
+  const prepareEmailDataWithBakedImages = async () => {
+    const entries = await Promise.all(
+      hardwareItems
+        .filter((hw) => hw.image)
+        .map(async (hw) => {
+          const baked = await bakeSquareThumbnail(hw.image, hw.imageZoom || 1, 32);
+          return [hw.id, baked];
+        })
+    );
+    return buildUniversalEmailData(Object.fromEntries(entries));
+  };
+
   // Copy table to clipboard in both native HTML table and tabbed plain text
   const handleCopyForEmail = async () => {
-    const { plainText, htmlContent } = buildUniversalEmailData();
+    const { plainText, htmlContent } = await prepareEmailDataWithBakedImages();
 
     try {
       if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
@@ -530,7 +454,7 @@ export default function MtoDocumentPanel({
 
   // Trigger mailto client with cleanly formatted columns & copy table to clipboard
   const handleOpenEmail = async () => {
-    const { plainText, htmlContent } = buildUniversalEmailData();
+    const { plainText, htmlContent } = await prepareEmailDataWithBakedImages();
     const subject = encodeURIComponent(`Material Takeoff: ${jobData.jobName || 'MTO'} (${jobData.jobNumber || ''})`);
     const body = encodeURIComponent(plainText);
 
@@ -775,61 +699,32 @@ export default function MtoDocumentPanel({
                     ))
                   )}
                 </tbody>
-                {mtoItems.length > 0 && (
+                {mtoItems.length > 0 && purchasingSummaryRows.length > 0 && (
                   <tfoot className="border-t-2 border-slate-400 dark:border-slate-600 font-geometric">
-                    <tr className="text-sm sm:text-base text-slate-600 dark:text-slate-400">
-                      <td colSpan={3} className="pt-4 pb-1">
-                        <div className="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 mb-1.5">
-                          Takeoff Breakdown:
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-slate-800 dark:text-slate-200">
-                          {sheetStats.laidUpPanels > 0 && (
-                            <span className="inline-flex items-center gap-1.5">
-                              <span className="font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.5 rounded border border-blue-200 dark:border-blue-800/60">
-                                {sheetStats.laidUpPanels}
-                              </span>
-                              <span>
-                                Laid-Up Panels ({sheetStats.laidUpLaminateSheets} face laminate {sheetStats.laidUpLaminateSheets === 1 ? 'sheet' : 'sheets'} to order
-                                {sheetStats.backerSheetsFromStock > 0 ? ` + ${sheetStats.backerSheetsFromStock} backer from stock` : ''})
-                              </span>
-                            </span>
-                          )}
-                          {sheetStats.looseLaminateSheets > 0 && (
-                            <span className="inline-flex items-center gap-1.5">
-                              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded border border-emerald-200 dark:border-emerald-800/60">
-                                {sheetStats.looseLaminateSheets}
-                              </span>
-                              <span>Loose Laminate Sheets</span>
-                            </span>
-                          )}
-                          {sheetStats.solidSurfaceSheets > 0 && (
-                            <span className="inline-flex items-center gap-1.5">
-                              <span className="font-mono font-bold text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/60 px-1.5 py-0.5 rounded border border-purple-200 dark:border-purple-800/60">
-                                {sheetStats.solidSurfaceSheets}
-                              </span>
-                              <span>Solid Surface</span>
-                            </span>
-                          )}
-                          {sheetStats.otherSheets > 0 && (
-                            <span className="inline-flex items-center gap-1.5">
-                              <span className="font-mono font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
-                                {sheetStats.otherSheets}
-                              </span>
-                              <span>Other</span>
-                            </span>
-                          )}
-                        </div>
+                    <tr>
+                      <td
+                        colSpan={3}
+                        className="pt-3.5 pb-1.5 text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400"
+                      >
+                        Purchasing Totals (By Material &amp; Size):
                       </td>
                     </tr>
-                    <tr className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 border-t border-slate-200 dark:border-slate-700/80">
-                      <td className="py-2.5 font-mono text-blue-600 dark:text-blue-400">
-                        {sheetStats.totalLaminateSheets}
-                      </td>
-                      <td className="py-2.5" colSpan={2}>
-                        Total Laminate Sheets to Order {sheetStats.laidUpLaminateSheets > 0 && sheetStats.looseLaminateSheets > 0 ? `(${sheetStats.laidUpLaminateSheets} layup faces + ${sheetStats.looseLaminateSheets} loose)` : ''}
-                        {sheetStats.coreSubstrates > 0 ? ` · ${sheetStats.coreSubstrates} Core Boards` : ''}
-                      </td>
-                    </tr>
+                    {purchasingSummaryRows.map((row, idx) => (
+                      <tr
+                        key={`${row.description}-${idx}`}
+                        className="text-sm sm:text-base border-t border-slate-200/80 dark:border-slate-800/80"
+                      >
+                        <td className="py-1.5 font-mono font-bold text-blue-600 dark:text-blue-400 align-middle">
+                          {row.qty}
+                        </td>
+                        <td className="py-1.5 font-semibold text-slate-900 dark:text-slate-100 align-middle" colSpan={2}>
+                          <span>{row.description}</span>{' '}
+                          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                            &mdash; {row.kind}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
                   </tfoot>
                 )}
               </table>
