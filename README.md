@@ -10,10 +10,11 @@ Built with React 19, Vite, and Tailwind CSS.
 
 - **Cutlist Importer**: Parse and import Cabinet Vision cutlist exports and `.pnc` / Access job files.
 - **2D Rectangular Nesting Engine**: Automatic panel optimization with configurable sheet dimensions (e.g. 4x8, 5x10, 5x12), kerf clearance, edge trimming, and waste factor calculations.
-- **Catalog Integration**: Built-in laminate catalogs for Formica and Wilsonart with search and finish selection.
+- **Catalog Integration**: Built-in material catalogs for Wilsonart, Formica, and Corian Solid Surface with instant search and finish selection.
 - **Component Breakdown**: Auto-segregate substrates (particleboard, MDF, plywood), high-pressure laminates (HPL), backer sheets, and solid surfaces.
+- **Hardware Takeoff**: Track job hardware with photos, supplier URLs, pair/unit quantities, and Outlook-safe HTML email export.
 - **MTO Document Generator**: Standardized tabular material take-off schedule ready for purchasing, inventory requisition, and shop floor staging.
-- **Single-File Distribution**: Bundled into a standalone, portable HTML file with `vite-plugin-singlefile` for offline desktop and intranet access.
+- **Single-File Distribution**: Bundled with zero-dependency offline SVG icons into a standalone, portable HTML file (`dist/MTOwizard.html`) with `vite-plugin-singlefile` for offline desktop and intranet access.
 
 ---
 
@@ -45,7 +46,7 @@ npm run dev
 
 ### Production Build
 
-Compile the production bundle (creates a single self-contained `dist/index.html` file):
+Compile the production bundle (creates a single self-contained `dist/MTOwizard.html` file):
 
 ```bash
 npm run build

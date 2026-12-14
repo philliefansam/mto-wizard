@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
 
 function renameDistHtmlPlugin(customName = 'MTOwizard.html') {
   return {
@@ -35,6 +36,8 @@ export default defineConfig({
   define: {
     'process.env': {},
     'global': 'window',
+    '__APP_VERSION__': JSON.stringify(pkg.version || '1.0.0'),
+    '__BUILD_DATE__': JSON.stringify(new Date().toISOString().slice(0, 10)),
   },
   resolve: {
     alias: {

@@ -148,6 +148,8 @@ export default function SvgNestModal({
   onRenest,
   isRenesting = false,
   hasPendingRenest = false,
+  experimentalShapedRender = false,
+  onToggleExperimentalShapedRender,
   onClose,
 }) {
   const [activeSheetIndex, setActiveSheetIndex] = useState(0);
@@ -155,7 +157,21 @@ export default function SvgNestModal({
   const [selectedPart, setSelectedPart] = useState(null);
   const [localGrainLocks, setLocalGrainLocks] = useState({});
   const [hasChanges, setHasChanges] = useState(hasPendingRenest);
+  const [inlineStatus, setInlineStatus] = useState(null);
+  const statusTimerRef = useRef(null);
   const dialogRef = useRef(null);
+
+  const showInlineStatus = (text) => {
+    setInlineStatus(text);
+    if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = setTimeout(() => setInlineStatus(null), 3000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -207,6 +223,23 @@ export default function SvgNestModal({
     }
   }, [totalSheets, activeSheetIndex]);
 
+  // Clear stale selection when material changes or sheet changes
+  useEffect(() => {
+    setSelectedPart(null);
+    setHoveredPart(null);
+  }, [materialName, safeSheetIndex]);
+
+  // Compute usable sheet bounds and classify unplaced parts (grain-blocked vs oversized)
+  const edgeTrimVal = currentSheet.edgeTrim ?? 0.5;
+  const usableW = Math.max(0, sheetWidth - edgeTrimVal * 2);
+  const usableL = Math.max(0, sheetLength - edgeTrimVal * 2);
+  const grainBlockedParts = unplacedParts.filter(
+    (up) => up.grainLocked && up.width <= usableL + 0.001 && up.length <= usableW + 0.001
+  );
+  const oversizedParts = unplacedParts.filter(
+    (up) => !(up.grainLocked && up.width <= usableL + 0.001 && up.length <= usableW + 0.001)
+  );
+
   // SVG viewBox aspect ratio
   // X axis = Length (e.g. 96" or 120"), Y axis = Width (e.g. 48" or 60")
   const viewBoxW = sheetLength;
@@ -225,15 +258,24 @@ export default function SvgNestModal({
       [part.id]: newLocked,
       ...(part.originalPartId ? { [part.originalPartId]: newLocked } : {}),
     }));
-    setHasChanges(true);
 
     if (hoveredPart && (hoveredPart.id === part.id || hoveredPart.partName === part.partName)) {
       setHoveredPart((prev) => (prev ? { ...prev, grainLocked: newLocked } : null));
     }
+    if (selectedPart && (selectedPart.id === part.id || selectedPart.originalPartId === part.originalPartId)) {
+      setSelectedPart((prev) => (prev ? { ...prev, grainLocked: newLocked } : null));
+    }
 
     if (toggleFn) {
       toggleFn({ ...part, grainLocked: newLocked }, materialName);
+      setHasChanges(false);
+    } else {
+      setHasChanges(true);
     }
+
+    showInlineStatus(
+      `${part.partName || part.name}: grain ${newLocked ? 'locked' : 'unlocked'} — nest updated`
+    );
   };
 
   const handleExecuteRenest = () => {
@@ -242,17 +284,18 @@ export default function SvgNestModal({
     }
     setLocalGrainLocks({});
     setHasChanges(false);
+    showInlineStatus('Recalculated 2D sheet layout.');
   };
 
   const handleUnlockAllUnplacedAndRenest = () => {
-    unplacedParts.forEach((up) => {
+    grainBlockedParts.forEach((up) => {
       if (toggleFn) {
         toggleFn({ ...up, grainLocked: false }, materialName);
       }
     });
     setLocalGrainLocks((prev) => {
       const updated = { ...prev };
-      unplacedParts.forEach((up) => {
+      grainBlockedParts.forEach((up) => {
         updated[up.id] = false;
         if (up.originalPartId) updated[up.originalPartId] = false;
       });
@@ -262,6 +305,9 @@ export default function SvgNestModal({
       onRenest();
     }
     setHasChanges(false);
+    showInlineStatus(
+      `Unlocked grain on ${grainBlockedParts.length} part${grainBlockedParts.length === 1 ? '' : 's'} & recalculated.`
+    );
   };
 
   const inspectedPart = hoveredPart || selectedPart;
@@ -317,9 +363,11 @@ export default function SvgNestModal({
               </button>
             )}
             <button
+              type="button"
               onClick={onClose}
               className="neu-icon-btn w-9 h-9 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100"
               title="Close Preview"
+              aria-label="Close nest preview"
             >
               <Icon name="close" className="text-xl" />
             </button>
@@ -327,12 +375,14 @@ export default function SvgNestModal({
         </div>
 
         {/* Sheet Navigation Strip */}
-        <div className="py-2.5 flex items-center justify-between">
+        <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => {
                 setActiveSheetIndex((prev) => Math.max(0, prev - 1));
                 setHoveredPart(null);
+                setSelectedPart(null);
               }}
               disabled={safeSheetIndex === 0 || hasNoPlacedSheets}
               className="neu-btn px-2.5 py-1 text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
@@ -344,9 +394,11 @@ export default function SvgNestModal({
               Sheet {hasNoPlacedSheets ? 0 : safeSheetIndex + 1} / {hasNoPlacedSheets ? 0 : totalSheets}
             </span>
             <button
+              type="button"
               onClick={() => {
                 setActiveSheetIndex((prev) => Math.min(totalSheets - 1, prev + 1));
                 setHoveredPart(null);
+                setSelectedPart(null);
               }}
               disabled={safeSheetIndex >= totalSheets - 1 || hasNoPlacedSheets}
               className="neu-btn px-2.5 py-1 text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
@@ -356,45 +408,96 @@ export default function SvgNestModal({
             </button>
           </div>
 
-          <div className="text-xs text-slate-600 dark:text-slate-300 font-semibold">
-            Parts placed on this sheet:{' '}
-            <span className="font-mono text-blue-700 dark:text-blue-400">
-              {currentSheet.placedParts.length}
-            </span>
-            {unplacedParts.length > 0 && (
-              <span className="ml-2 font-mono text-amber-600 dark:text-amber-400">
-                ({unplacedParts.length} unplaced)
-              </span>
+          <div className="flex flex-wrap items-center gap-3">
+            {onToggleExperimentalShapedRender && (
+              <label
+                htmlFor="modal-exp-shaped-render-toggle"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300/70 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 cursor-pointer select-none hover:border-indigo-400 transition-colors"
+                title="Experimental: Render true .PNC shaped perimeters and interior CNC cutouts"
+              >
+                <input
+                  id="modal-exp-shaped-render-toggle"
+                  type="checkbox"
+                  checked={experimentalShapedRender}
+                  onChange={onToggleExperimentalShapedRender}
+                  className="w-3.5 h-3.5 rounded text-indigo-600 border-slate-300 focus:ring-0 cursor-pointer"
+                />
+                <Icon name="science" className="text-sm text-indigo-600 dark:text-indigo-400" />
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  Shaped Parts
+                </span>
+                <span className="text-[9px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-200">
+                  Exp
+                </span>
+              </label>
             )}
+
+            <div className="text-xs text-slate-600 dark:text-slate-300 font-semibold">
+              Parts placed on this sheet:{' '}
+              <span className="font-mono text-blue-700 dark:text-blue-400">
+                {currentSheet.placedParts.length}
+              </span>
+              {unplacedParts.length > 0 && (
+                <span className="ml-2 font-mono text-amber-600 dark:text-amber-400">
+                  ({unplacedParts.length} unplaced)
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Unplaced Parts Warning Banner */}
         {unplacedParts.length > 0 && (
           <div className="mb-2.5 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-            <div className="flex items-center gap-2">
-              <Icon name="warning" className="text-amber-500 text-lg flex-shrink-0" />
+            <div className="flex items-start gap-2">
+              <Icon name="warning" className="text-amber-500 text-lg flex-shrink-0 mt-0.5" />
               <div>
                 <span className="font-bold text-amber-800 dark:text-amber-300">
-                  {unplacedParts.length} Part{unplacedParts.length === 1 ? '' : 's'} Cannot Fit on Sheet (Grain Locked):
+                  {unplacedParts.length} Part{unplacedParts.length === 1 ? '' : 's'}{' '}
+                  {grainBlockedParts.length > 0 && oversizedParts.length === 0
+                    ? 'Cannot Fit on Sheet (Grain Locked):'
+                    : oversizedParts.length > 0 && grainBlockedParts.length === 0
+                    ? `Exceed${oversizedParts.length === 1 ? 's' : ''} Sheet Bounds (${usableW.toFixed(1)}" × ${usableL.toFixed(1)}" usable):`
+                    : 'Cannot Fit on Sheet:'}
                 </span>
-                <span className="ml-1.5 text-slate-600 dark:text-slate-300">
-                  {unplacedParts.map((up) => `${up.partName || up.name} (${up.width}" × ${up.length}")`).join(', ')}
+                <span className="ml-1.5 text-slate-700 dark:text-slate-300">
+                  {unplacedParts
+                    .map((up) => `${up.partName || up.name} (${up.width}" × ${up.length}")`)
+                    .join(', ')}
                 </span>
+                {oversizedParts.length > 0 && (
+                  <div className="text-[11px] text-amber-700 dark:text-amber-300/90 mt-0.5">
+                    Select a larger stock sheet size (e.g. 5x10 or 5x12) for oversized parts.
+                  </div>
+                )}
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleUnlockAllUnplacedAndRenest}
-                disabled={isRenesting}
-                className="neu-btn px-3 py-1 font-bold text-xs text-blue-600 dark:text-blue-400 bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 flex items-center gap-1.5 transition-all"
-                title="Unlock grain direction on all unplaced parts and recalculate nest"
-              >
-                <Icon name="lock_open" className="text-xs" />
-                <span>Unlock All &amp; Re-Nest</span>
-              </button>
-            </div>
+            {grainBlockedParts.length > 0 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleUnlockAllUnplacedAndRenest}
+                  disabled={isRenesting}
+                  className="neu-btn px-3 py-1 font-bold text-xs text-blue-600 dark:text-blue-400 bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 flex items-center gap-1.5 transition-all"
+                  title="Unlock grain direction on grain-blocked parts and recalculate nest"
+                >
+                  <Icon name="lock_open" className="text-xs" />
+                  <span>Unlock Grain &amp; Re-Nest</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Inline Modal Status Pill (visible inside top-layer dialog) */}
+        {inlineStatus && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-2 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2"
+          >
+            <Icon name="check_circle" className="text-sm text-emerald-600 dark:text-emerald-400" />
+            <span>{inlineStatus}</span>
           </div>
         )}
 
@@ -432,6 +535,13 @@ export default function SvgNestModal({
                 {inspectedPart.rotated && (
                   <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 text-[10px] font-semibold">
                     Rotated 90°
+                  </span>
+                )}
+                {(inspectedPart.shaped || inspectedPart.cutoutPaths?.length > 0 || inspectedPart.pocketPaths?.length > 0) && (
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold">
+                    Shaped{(inspectedPart.cutoutPaths?.length || inspectedPart.pocketPaths?.length)
+                      ? ` (${(inspectedPart.cutoutPaths?.length || 0) + (inspectedPart.pocketPaths?.length || 0)} op${((inspectedPart.cutoutPaths?.length || 0) + (inspectedPart.pocketPaths?.length || 0)) === 1 ? '' : 's'})`
+                      : ''}
                   </span>
                 )}
                 {(() => {
@@ -490,6 +600,7 @@ export default function SvgNestModal({
               stroke="#64748b"
               strokeWidth="0.5"
               rx="0.5"
+              onClick={() => setSelectedPart(null)}
             />
 
             {/* Edge Trim Border (Dashed) */}
@@ -509,12 +620,33 @@ export default function SvgNestModal({
             {/* Placed Parts */}
             {currentSheet.placedParts.map((part, pIdx) => {
               const isHovered = hoveredPart?.id === part.id;
+              const isSelected = selectedPart?.id === part.id;
+              const isActive = isHovered || isSelected;
               const hue = (pIdx * 47) % 360;
               const identifier = getPartIdentifier(part.partName, part.internalName);
               const cabNumStr = part.assemblyNumber ? `#${part.assemblyNumber}` : '';
               const isPartLocked = localGrainLocks[part.id] !== undefined
                 ? localGrainLocks[part.id]
                 : Boolean(part.grainLocked);
+              const hasCutouts = Array.isArray(part.cutoutPaths) && part.cutoutPaths.length > 0;
+              const hasPockets = Array.isArray(part.pocketPaths) && part.pocketPaths.length > 0;
+              const useTrueShape = experimentalShapedRender && (Boolean(part.outlinePath) || hasCutouts || hasPockets);
+              const baseOutline =
+                part.outlinePath ||
+                `M 0 0 L ${part.width} 0 L ${part.width} ${part.length} L 0 ${part.length} Z`;
+              const combinedPath = hasCutouts
+                ? `${baseOutline} ${part.cutoutPaths.join(' ')}`
+                : baseOutline;
+              const shapeTransform = part.rotated
+                ? `translate(${part.x}, ${part.y})`
+                : `translate(${part.x}, ${part.y + part.h}) rotate(-90)`;
+              const fillColor = isActive ? `hsl(${hue}, 85%, 85%)` : `hsl(${hue}, 60%, 92%)`;
+              const strokeColor = isActive ? '#2563eb' : (isPartLocked ? `hsl(${hue}, 70%, 40%)` : '#10b981');
+              const strokeW = isActive ? '0.75' : '0.35';
+              const strokeDash = !isPartLocked ? '1.5,1' : undefined;
+              const hoverStyle = {
+                filter: isActive ? 'drop-shadow(0 0 3px rgba(37,99,235,0.6))' : undefined,
+              };
 
               return (
                 <g
@@ -531,20 +663,71 @@ export default function SvgNestModal({
                       `Cut Size: ${part.w.toFixed(1)}" × ${part.h.toFixed(1)}" (${((part.w * part.h) / 144).toFixed(2)} sq ft)\n` +
                       `${part.rotated ? 'Rotated 90° · ' : ''}${isPartLocked ? 'Grain Locked (Right-Click to Unlock)' : 'Grain Unlocked (Right-Click to Re-lock)'}`}
                   </title>
-                  <rect
-                    x={part.x}
-                    y={part.y}
-                    width={part.w}
-                    height={part.h}
-                    fill={isHovered ? `hsl(${hue}, 85%, 85%)` : `hsl(${hue}, 60%, 92%)`}
-                    stroke={isHovered ? '#2563eb' : (isPartLocked ? `hsl(${hue}, 70%, 40%)` : '#10b981')}
-                    strokeWidth={isHovered ? '0.75' : '0.35'}
-                    strokeDasharray={!isPartLocked ? '1.5,1' : undefined}
-                    rx="0.25"
-                    style={{
-                      filter: isHovered ? 'drop-shadow(0 0 3px rgba(37,99,235,0.6))' : undefined,
-                    }}
-                  />
+                  {useTrueShape ? (
+                    <>
+                      <rect
+                        x={part.x}
+                        y={part.y}
+                        width={part.w}
+                        height={part.h}
+                        fill="none"
+                        stroke="#94a3b8"
+                        strokeWidth="0.18"
+                        strokeDasharray="0.8,0.8"
+                        strokeOpacity="0.55"
+                        pointerEvents="none"
+                      />
+                      <g transform={shapeTransform}>
+                        <path
+                          d={combinedPath}
+                          fillRule="evenodd"
+                          fill={fillColor}
+                          stroke={strokeColor}
+                          strokeWidth={strokeW}
+                          strokeDasharray={strokeDash}
+                          strokeLinejoin="round"
+                          style={hoverStyle}
+                        />
+                        {hasPockets &&
+                          part.pocketPaths.map((pPath, pkIdx) => (
+                            <path
+                              key={`pk-${pkIdx}`}
+                              d={pPath}
+                              fill="rgba(15, 23, 42, 0.08)"
+                              stroke="#64748b"
+                              strokeWidth="0.22"
+                              strokeDasharray="0.7,0.5"
+                              pointerEvents="none"
+                            />
+                          ))}
+                        {hasCutouts &&
+                          part.cutoutPaths.map((cPath, cIdx) => (
+                            <path
+                              key={cIdx}
+                              d={cPath}
+                              fill="none"
+                              stroke="#64748b"
+                              strokeWidth="0.22"
+                              strokeDasharray="0.7,0.5"
+                              pointerEvents="none"
+                            />
+                          ))}
+                      </g>
+                    </>
+                  ) : (
+                    <rect
+                      x={part.x}
+                      y={part.y}
+                      width={part.w}
+                      height={part.h}
+                      fill={fillColor}
+                      stroke={strokeColor}
+                      strokeWidth={strokeW}
+                      strokeDasharray={strokeDash}
+                      rx="0.25"
+                      style={hoverStyle}
+                    />
+                  )}
                   {renderPartLabel(part, isHovered)}
                 </g>
               );
@@ -562,11 +745,13 @@ export default function SvgNestModal({
                   No Parts Placed on Sheet
                 </h4>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mb-4 leading-relaxed">
-                  {unplacedParts.length > 0
-                    ? `${unplacedParts.length} part${unplacedParts.length === 1 ? '' : 's'} cannot fit on this ${sheetWidth}" × ${sheetLength}" sheet because rotation is locked by grain direction.`
+                  {grainBlockedParts.length > 0 && oversizedParts.length === 0
+                    ? `${grainBlockedParts.length} part${grainBlockedParts.length === 1 ? '' : 's'} cannot fit on this ${sheetWidth}" × ${sheetLength}" sheet because rotation is locked by grain direction.`
+                    : oversizedParts.length > 0
+                    ? `${oversizedParts.length} part${oversizedParts.length === 1 ? '' : 's'} exceed${oversizedParts.length === 1 ? 's' : ''} the usable ${usableW.toFixed(1)}" × ${usableL.toFixed(1)}" sheet bounds. Try choosing a larger sheet size.`
                     : 'No parts are placed on this sheet.'}
                 </p>
-                {unplacedParts.length > 0 && (
+                {grainBlockedParts.length > 0 && (
                   <button
                     type="button"
                     onClick={handleUnlockAllUnplacedAndRenest}
@@ -613,6 +798,7 @@ export default function SvgNestModal({
               </button>
             )}
             <button
+              type="button"
               onClick={onClose}
               className="neu-btn px-4 py-1.5 font-bold text-slate-700 dark:text-slate-200"
             >

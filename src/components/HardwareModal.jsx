@@ -33,7 +33,15 @@ function optimizeImageFile(file, maxDim = 400) {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
         const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        resolve(canvas.toDataURL(mime, 0.88));
+        let dataUrl = canvas.toDataURL(mime, 0.88);
+        // Re-encode oversized PNGs as compact JPEG over white background to protect localStorage draft quota
+        if (mime === 'image/png' && dataUrl.length > 160 * 1024) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        }
+        resolve(dataUrl);
       };
       img.onerror = () => resolve(e.target.result);
       img.src = e.target.result;
@@ -277,6 +285,7 @@ export default function HardwareModal({
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 transition-colors"
             title="Close modal"
+            aria-label="Close hardware modal"
           >
             <Icon name="close" className="text-xl" />
           </button>
@@ -295,9 +304,9 @@ export default function HardwareModal({
           <div className="flex flex-col sm:flex-row gap-5 sm:gap-6 items-start">
             {/* The Blank "+" Image Upload Box */}
             <div className="shrink-0 flex flex-col items-center">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
                 Hardware Photo
-              </label>
+              </span>
 
               <div
                 onDragOver={(e) => {
@@ -344,6 +353,7 @@ export default function HardwareModal({
                       }}
                       className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/80 text-white flex items-center justify-center hover:bg-rose-600 transition-colors shadow"
                       title="Remove picture"
+                      aria-label="Remove hardware photo"
                     >
                       <Icon name="close" className="text-xs text-white" />
                     </button>
@@ -407,6 +417,7 @@ export default function HardwareModal({
                   <div className="flex items-center gap-1.5 w-36">
                     <input
                       type="url"
+                      aria-label="Hardware image URL"
                       placeholder="https://..."
                       value={imageUrlInput}
                       onChange={(e) => setImageUrlInput(e.target.value)}
@@ -417,6 +428,7 @@ export default function HardwareModal({
                       onClick={handleApplyImageUrl}
                       className="px-2.5 py-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold transition-colors shrink-0"
                       title="Apply image URL"
+                      aria-label="Apply image URL"
                     >
                       ✓
                     </button>

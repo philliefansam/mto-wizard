@@ -22,6 +22,7 @@ export default class ErrorBoundary extends React.Component {
 
   handleResetSession = () => {
     try {
+      localStorage.removeItem('mto_job_data_draft');
       sessionStorage.removeItem('mto_job_data');
     } catch {}
     window.location.reload();

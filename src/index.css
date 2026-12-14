@@ -130,35 +130,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   transition: background 0.2s ease, box-shadow 0.2s ease;
 }
 
-/* Google Material Symbols Rounded Setup */
-.material-symbols-rounded {
-  font-family: 'Material Symbols Rounded', sans-serif;
-  font-weight: normal;
-  font-style: normal;
-  font-size: 19px;
-  line-height: 1;
-  letter-spacing: normal;
-  text-transform: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  vertical-align: middle;
-  white-space: nowrap;
-  word-wrap: normal;
-  direction: ltr;
-  user-select: none;
-  font-feature-settings: 'liga';
-  -webkit-font-feature-settings: 'liga';
-  -webkit-font-smoothing: antialiased;
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-  transition: all 0.16s ease;
-}
-
-.material-symbols-rounded.filled {
-  font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
-}
-
-/* Tactile Neumorphic Icon Button Style from CodePen */
+/* Tactile Neumorphic Icon Button */
 .neu-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -173,14 +145,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   user-select: none;
   transition: all 0.16s cubic-bezier(0.4, 0, 0.2, 1);
 }
-/* Only apply hover lift if NOT active/selected */
 .neu-icon-btn:hover:not(:disabled):not(.active):not(.neu-btn-active) {
   box-shadow: 2px 2px 5px var(--shadow-dark), -2px -2px 5px var(--shadow-light);
   color: var(--neu-accent);
   transform: translateY(-1px);
-}
-.neu-icon-btn:hover:not(:disabled):not(.active):not(.neu-btn-active) .material-symbols-rounded {
-  font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
 }
 .neu-icon-btn:active:not(:disabled),
 .neu-icon-btn.active,
@@ -192,15 +160,36 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   color: var(--neu-accent) !important;
   transform: translateY(0) !important;
 }
-.neu-icon-btn.active .material-symbols-rounded,
-.neu-icon-btn.active:hover .material-symbols-rounded,
-.neu-icon-btn.neu-btn-active .material-symbols-rounded,
-.neu-icon-btn.neu-btn-active:hover .material-symbols-rounded {
-  font-variation-settings: 'FILL' 1, 'wght' 600, 'GRAD' 0, 'opsz' 24;
+
+.neu-btn-primary svg {
+  color: #ffffff !important;
 }
 
-.neu-btn-primary .material-symbols-rounded {
-  color: #ffffff !important;
+/* Prevent scroll chaining from modal dialogs and backdrops to underlying page */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Top-layer Popover Toast Region */
+[popover].toast-popover-region {
+  position: fixed;
+  inset: auto 1.25rem 1.25rem auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  max-width: 24rem;
+  width: calc(100vw - 2.5rem);
+}
+[popover].toast-popover-region:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
 }
 
 @keyframes slide-up {
@@ -216,6 +205,20 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .animate-slide-up {
   animation: slide-up 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide-up,
+  .animate-pulse,
+  .animate-ping,
+  .animate-spin {
+    animation: none !important;
+  }
+  .neu-btn,
+  .neu-icon-btn,
+  .neu-btn-primary {
+    transition: none !important;
+  }
 }
 
 /* Keyboard Focus Accessibility */

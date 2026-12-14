@@ -1,16 +1,136 @@
 import React from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  Briefcase,
+  Calculator,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ClipboardPaste,
+  CloudUpload,
+  Copy,
+  Database,
+  Eye,
+  FileText,
+  FileUp,
+  FlaskConical,
+  FolderCheck,
+  FolderOpen,
+  Image as ImageIcon,
+  Info,
+  Layers,
+  LayoutGrid,
+  Link2,
+  ListPlus,
+  Lock,
+  LockOpen,
+  Mail,
+  MailCheck,
+  Minus,
+  Moon,
+  Package,
+  Paintbrush,
+  Palette,
+  Pencil,
+  Plus,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Save,
+  Search,
+  SlidersHorizontal,
+  Sun,
+  SunMoon,
+  Table,
+  Tag,
+  Trash2,
+  User,
+  Wrench,
+  X,
+  Zap,
+  ZoomIn,
+} from 'lucide-react';
+
+const ICON_MAP = {
+  add: Plus,
+  arrow_forward: ArrowRight,
+  autorenew: RefreshCw,
+  bolt: Zap,
+  brightness_auto: SunMoon,
+  calculate: Calculator,
+  calendar_month: Calendar,
+  check: Check,
+  check_circle: CheckCircle2,
+  chevron_left: ChevronLeft,
+  chevron_right: ChevronRight,
+  close: X,
+  cloud_upload: CloudUpload,
+  construction: Wrench,
+  content_copy: Copy,
+  content_paste: ClipboardPaste,
+  crop_rotate: RotateCw,
+  dark_mode: Moon,
+  dashboard_customize: LayoutGrid,
+  delete: Trash2,
+  delete_sweep: Trash2,
+  description: FileText,
+  edit: Pencil,
+  error: AlertCircle,
+  expand_less: ChevronUp,
+  expand_more: ChevronDown,
+  folder_managed: FolderCheck,
+  folder_open: FolderOpen,
+  format_paint: Paintbrush,
+  image: ImageIcon,
+  info: Info,
+  inventory_2: Package,
+  layers: Layers,
+  light_mode: Sun,
+  link: Link2,
+  lock: Lock,
+  lock_open: LockOpen,
+  mail: Mail,
+  mark_email_read: MailCheck,
+  palette: Palette,
+  person: User,
+  playlist_add: ListPlus,
+  print: Printer,
+  refresh: RefreshCw,
+  remove: Minus,
+  restart_alt: RotateCcw,
+  save: Save,
+  science: FlaskConical,
+  search: Search,
+  storage: Database,
+  table_chart: Table,
+  tag: Tag,
+  tune: SlidersHorizontal,
+  upload_file: FileUp,
+  visibility: Eye,
+  warning: AlertTriangle,
+  work_outline: Briefcase,
+  zoom_in: ZoomIn,
+};
 
 /**
- * Google Material Symbols Rounded Icon Component
- * https://fonts.google.com/icons
+ * Bundled offline SVG Icon Component (lucide-react)
  */
 export default function Icon({ name, className = '', filled = false, style = {} }) {
+  const LucideIcon = ICON_MAP[name] || Info;
   return (
-    <span
-      className={`material-symbols-rounded ${filled ? 'filled' : ''} ${className}`}
+    <LucideIcon
+      aria-hidden="true"
+      focusable="false"
+      strokeWidth={filled ? 2.4 : 2}
+      className={`inline-block shrink-0 w-[1em] h-[1em] ${className}`}
       style={style}
-    >
-      {name}
-    </span>
+    />
   );
 }

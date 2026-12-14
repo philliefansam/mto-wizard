@@ -78,6 +78,7 @@ export default function ConfirmDialog({
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-300/60 dark:border-[#3c4043]">
           <button
             type="button"
+            autoFocus={isDanger}
             onClick={onCancel}
             className="neu-btn px-4 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200"
           >

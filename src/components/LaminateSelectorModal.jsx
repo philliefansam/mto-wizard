@@ -31,8 +31,9 @@ function LaminateSearchInput({
   value,
   onChange,
   onSelect,
-  placeholder = 'Search Wilsonart or Formica (e.g. Kensington Maple, 10776, Folkstone)...',
+  placeholder = 'Search Wilsonart, Formica, or Corian (e.g. Kensington Maple, 10776, Glacier Ice)...',
   disabled = false,
+  preferBrand = null,
 }) {
   const [query, setQuery] = useState(value || '');
   const [isOpen, setIsOpen] = useState(false);
@@ -57,10 +58,10 @@ function LaminateSearchInput({
 
   const searchResult = useMemo(() => {
     if (!query || !query.trim() || disabled) {
-      return { wilsonart: [], formica: [], all: [], totalMatches: 0 };
+      return { wilsonart: [], formica: [], corian: [], all: [], totalMatches: 0 };
     }
-    return searchLaminates(query, 8);
-  }, [query, disabled]);
+    return searchLaminates(query, 8, { preferBrand });
+  }, [query, disabled, preferBrand]);
 
   const allSuggestions = searchResult.all;
   const isExactMatch =
@@ -145,6 +146,7 @@ function LaminateSearchInput({
             }}
             className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
             title="Clear search"
+            aria-label="Clear search"
           >
             <Icon name="close" className="text-sm" />
           </button>
@@ -154,87 +156,134 @@ function LaminateSearchInput({
       {/* Autocomplete Dropdown */}
       {showDropdown && (
         <div className="absolute z-50 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-          {/* Wilsonart Segment */}
-          {searchResult.wilsonart.length > 0 && (
-            <div>
-              <div className="sticky top-0 z-10 px-3 py-1 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-                  Wilsonart Standards ({searchResult.wilsonart.length})
-                </span>
-                <span className="text-slate-400 font-normal">Catalog</span>
-              </div>
-              {searchResult.wilsonart.map((item) => {
-                const isSelected = item.globalIndex === highlightedIndex;
-                return (
-                  <div
-                    key={`wa-${item.label}`}
-                    data-laminate-item={item.label}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      handlePick(item.label);
-                    }}
-                    onClick={() => handlePick(item.label)}
-                    onMouseEnter={() => setHighlightedIndex(item.globalIndex)}
-                    className={`px-3 py-2 cursor-pointer flex items-center justify-between transition-colors ${
-                      isSelected
-                        ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-semibold'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
-                    }`}
-                  >
-                    <div className="truncate">
-                      <span className="font-bold text-slate-800 dark:text-slate-100">{item.name}</span>
-                      <span className="text-slate-400 ml-1.5 font-mono text-[11px]">#{item.number}</span>
-                    </div>
-                    <span className="text-[10px] uppercase font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.5 rounded">
-                      Wilsonart
+          {(() => {
+            const renderCorian = () =>
+              searchResult.corian.length > 0 && (
+                <div key="modal-corian">
+                  <div className="sticky top-0 z-10 px-3 py-1 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-purple-600"></span>
+                      Corian Solid Surface ({searchResult.corian.length})
                     </span>
+                    <span className="text-slate-400 font-normal">Catalog</span>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  {searchResult.corian.map((item) => {
+                    const isSelected = item.globalIndex === highlightedIndex;
+                    return (
+                      <div
+                        key={`corian-${item.label}`}
+                        data-laminate-item={item.label}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handlePick(item.label);
+                        }}
+                        onClick={() => handlePick(item.label)}
+                        onMouseEnter={() => setHighlightedIndex(item.globalIndex)}
+                        className={`px-3 py-2 cursor-pointer flex items-center justify-between transition-colors ${
+                          isSelected
+                            ? 'bg-purple-50 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-semibold'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        <div className="truncate">
+                          <span className="font-bold text-slate-800 dark:text-slate-100">{item.name}</span>
+                          <span className="text-slate-400 ml-1.5 font-mono text-[11px]">{item.number}</span>
+                        </div>
+                        <span className="text-[10px] uppercase font-bold text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/60 px-1.5 py-0.5 rounded">
+                          Corian
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
 
-          {/* Formica Segment */}
-          {searchResult.formica.length > 0 && (
-            <div>
-              <div className="sticky top-0 z-10 px-3 py-1 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-                  Formica Standards ({searchResult.formica.length})
-                </span>
-                <span className="text-slate-400 font-normal">Catalog</span>
-              </div>
-              {searchResult.formica.map((item) => {
-                const isSelected = item.globalIndex === highlightedIndex;
-                return (
-                  <div
-                    key={`formica-${item.label}`}
-                    data-laminate-item={item.label}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      handlePick(item.label);
-                    }}
-                    onClick={() => handlePick(item.label)}
-                    onMouseEnter={() => setHighlightedIndex(item.globalIndex)}
-                    className={`px-3 py-2 cursor-pointer flex items-center justify-between transition-colors ${
-                      isSelected
-                        ? 'bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 font-semibold'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
-                    }`}
-                  >
-                    <div className="truncate">
-                      <span className="font-bold text-slate-800 dark:text-slate-100">{item.name}</span>
-                      <span className="text-slate-400 ml-1.5 font-mono text-[11px]">#{item.number}</span>
-                    </div>
-                    <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded">
-                      Formica
+            const renderWilsonart = () =>
+              searchResult.wilsonart.length > 0 && (
+                <div key="modal-wa">
+                  <div className="sticky top-0 z-10 px-3 py-1 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+                      Wilsonart Standards ({searchResult.wilsonart.length})
                     </span>
+                    <span className="text-slate-400 font-normal">Catalog</span>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  {searchResult.wilsonart.map((item) => {
+                    const isSelected = item.globalIndex === highlightedIndex;
+                    return (
+                      <div
+                        key={`wa-${item.label}`}
+                        data-laminate-item={item.label}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handlePick(item.label);
+                        }}
+                        onClick={() => handlePick(item.label)}
+                        onMouseEnter={() => setHighlightedIndex(item.globalIndex)}
+                        className={`px-3 py-2 cursor-pointer flex items-center justify-between transition-colors ${
+                          isSelected
+                            ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-semibold'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        <div className="truncate">
+                          <span className="font-bold text-slate-800 dark:text-slate-100">{item.name}</span>
+                          <span className="text-slate-400 ml-1.5 font-mono text-[11px]">#{item.number}</span>
+                        </div>
+                        <span className="text-[10px] uppercase font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.5 rounded">
+                          Wilsonart
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+
+            const renderFormica = () =>
+              searchResult.formica.length > 0 && (
+                <div key="modal-formica">
+                  <div className="sticky top-0 z-10 px-3 py-1 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+                      Formica Standards ({searchResult.formica.length})
+                    </span>
+                    <span className="text-slate-400 font-normal">Catalog</span>
+                  </div>
+                  {searchResult.formica.map((item) => {
+                    const isSelected = item.globalIndex === highlightedIndex;
+                    return (
+                      <div
+                        key={`formica-${item.label}`}
+                        data-laminate-item={item.label}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handlePick(item.label);
+                        }}
+                        onClick={() => handlePick(item.label)}
+                        onMouseEnter={() => setHighlightedIndex(item.globalIndex)}
+                        className={`px-3 py-2 cursor-pointer flex items-center justify-between transition-colors ${
+                          isSelected
+                            ? 'bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 font-semibold'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        <div className="truncate">
+                          <span className="font-bold text-slate-800 dark:text-slate-100">{item.name}</span>
+                          <span className="text-slate-400 ml-1.5 font-mono text-[11px]">#{item.number}</span>
+                        </div>
+                        <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded">
+                          Formica
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+
+            return preferBrand === 'corian'
+              ? [renderCorian(), renderWilsonart(), renderFormica()]
+              : [renderWilsonart(), renderFormica(), renderCorian()];
+          })()}
         </div>
       )}
     </div>
@@ -413,7 +462,7 @@ function LaminateSelectorModalContent({
       faceLaminate: finalFace,
       backLaminate: finalBack,
       sameOnBothSides,
-      backerType,
+      backerType: category === 'laid_up_1s' ? backerType : null,
       customOverrideText: isManualEdit ? customText.trim() : autoGeneratedDescription,
       brandStyle,
     });
@@ -451,6 +500,7 @@ function LaminateSelectorModalContent({
             onClick={onClose}
             className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800 transition-colors"
             title="Close"
+            aria-label="Close laminate modal"
           >
             <Icon name="close" className="text-lg" />
           </button>
@@ -460,10 +510,10 @@ function LaminateSelectorModalContent({
         <div className="overflow-y-auto py-4 space-y-4 pr-1">
           {/* 1. Category / Construction Type */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 uppercase tracking-wider text-[10px]">
+            <span id="laminate-modal-category-label" className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5 uppercase tracking-wider text-[10px]">
               Panel Construction Type
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            </span>
+            <div role="group" aria-labelledby="laminate-modal-category-label" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
                 { id: 'laid_up_2s', label: '2S Laid Up (HPL / HPL)' },
                 { id: 'laid_up_1s', label: '1S Laid Up (HPL / Melamine)' },
@@ -525,12 +575,17 @@ function LaminateSelectorModalContent({
             <LaminateSearchInput
               id="face-laminate-search"
               value={faceLaminate}
+              preferBrand={category === 'solid_surface' ? 'corian' : null}
               onChange={(val) => {
                 setFaceLaminate(val);
                 if (sameOnBothSides) setBackLaminate(val);
               }}
               onSelect={handleFaceSelect}
-              placeholder="Type to search Wilsonart or Formica (e.g. Kensington Maple, 10776)..."
+              placeholder={
+                category === 'solid_surface'
+                  ? 'Type to search Corian Solid Surface (e.g. Glacier Ice, Bone, Deep Nocturne)...'
+                  : 'Type to search Wilsonart, Formica, or Corian (e.g. Kensington Maple, 10776)...'
+              }
             />
           </div>
 
@@ -596,10 +651,10 @@ function LaminateSelectorModalContent({
           {/* 3b. Backer for 1S Materials */}
           {category === 'laid_up_1s' && (
             <div className="bg-white dark:bg-slate-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
-              <label className="block text-xs font-bold text-slate-800 dark:text-slate-100 mb-1">
+              <span id="laminate-modal-backer-label" className="block text-xs font-bold text-slate-800 dark:text-slate-100 mb-1">
                 Side 2: Backer / Core Finish
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              </span>
+              <div role="group" aria-labelledby="laminate-modal-backer-label" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
                   { id: 'WMCP', label: 'WMCP (White Melamine)' },
                   { id: 'BMCP', label: 'BMCP (Black Melamine)' },
@@ -627,14 +682,20 @@ function LaminateSelectorModalContent({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {/* Substrate */}
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              <label
+                htmlFor="laminate-modal-substrate"
+                className={`block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 ${
+                  category === 'solid_surface' ? 'opacity-50' : ''
+                }`}
+              >
                 Substrate Core
               </label>
               <select
                 id="laminate-modal-substrate"
                 value={substrate}
+                disabled={category === 'solid_surface'}
                 onChange={(e) => setSubstrate(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-800/60"
               >
                 <option value="PB">PB (Particleboard)</option>
                 <option value="MDF">MDF</option>
@@ -647,7 +708,7 @@ function LaminateSelectorModalContent({
 
             {/* Sheet Size */}
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              <label htmlFor="laminate-modal-sheet-size" className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
                 Sheet Size
               </label>
               <select
@@ -661,16 +722,17 @@ function LaminateSelectorModalContent({
                 <option value="5x12">5x12 (60" × 144")</option>
                 <option value="61x109">61x109 (61" × 109" MCP)</option>
                 <option value="30x144">30x144 (Solid Surface)</option>
+                <option value="36x144">36x144 (Solid Surface)</option>
               </select>
             </div>
 
             {/* Caliper decimal tag */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                <label htmlFor="laminate-modal-caliper" className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                   Caliper Tag
                 </label>
-                <label className="flex items-center gap-1 cursor-pointer text-[10px] text-slate-500">
+                <label className="flex items-center gap-1 cursor-pointer text-[10px] text-slate-500 dark:text-slate-400">
                   <input
                     type="checkbox"
                     checked={includeCaliper}
@@ -681,6 +743,7 @@ function LaminateSelectorModalContent({
                 </label>
               </div>
               <input
+                id="laminate-modal-caliper"
                 type="text"
                 value={caliperTag}
                 disabled={!includeCaliper}
@@ -694,9 +757,9 @@ function LaminateSelectorModalContent({
           {/* 5. Live Formatted MTO Description Preview */}
           <div className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <label htmlFor="laminate-modal-preview-text" className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Live MTO Line Description Preview
-              </span>
+              </label>
               {isManualEdit && (
                 <button
                   type="button"

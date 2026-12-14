@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Icon from './Icon';
+import ConfirmDialog from './ConfirmDialog';
 import {
   parseCabinetVisionExport,
   nestPartsLocal,
@@ -35,13 +36,26 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
   const [isRenesting, setIsRenesting] = useState(false);
   const [nestTrigger, setNestTrigger] = useState(0);
   const [hasPendingRenest, setHasPendingRenest] = useState(false);
+  const [experimentalShapedRender, setExperimentalShapedRender] = useState(false);
 
   // Smartcut.dev API state
   const [showSmartcutConfig, setShowSmartcutConfig] = useState(false);
   const [useSmartcut, setUseSmartcut] = useState(false);
   const [smartcutApiKey, setSmartcutApiKey] = useState(() => {
-    return localStorage.getItem('mto_smartcut_api_key') || '';
+    try {
+      return localStorage.getItem('mto_smartcut_api_key') || '';
+    } catch {
+      return '';
+    }
   });
+  const lastNonZeroWasteRef = useRef(10);
+  const [pendingPush, setPendingPush] = useState(null);
+
+  useEffect(() => {
+    if (wastePercent > 0) {
+      lastNonZeroWasteRef.current = wastePercent;
+    }
+  }, [wastePercent]);
 
   // Material Group Configuration States:
   // Keyed by material group name: { selected, sheetSize, category, substrate, thickness, nestResult }
@@ -51,19 +65,25 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
   const [previewNest, setPreviewNest] = useState(null);
 
   // Trigger explicit re-nest calculation with visual feedback
-  const handleRenest = () => {
+  const handleRenest = (overrideMode = null, overrideWaste = null) => {
+    const activeMode = overrideMode || bufferMode;
+    const activeWaste = overrideWaste !== null ? overrideWaste : wastePercent;
     setIsRenesting(true);
     setTimeout(() => {
       setNestTrigger((c) => c + 1);
       setHasPendingRenest(false);
       setIsRenesting(false);
       const grpCount = parseResult?.materialGroups?.length || 0;
+      const strategyLabel =
+        activeWaste === 0 || activeMode === 'net'
+          ? 'Net Sheets'
+          : activeMode === 'area'
+          ? 'Smart Area Buffer'
+          : 'Flat Buffer';
       showToast({
         type: 'success',
         title: 'Re-Nesting Complete',
-        message: `Recalculated nests across ${grpCount} material group${grpCount === 1 ? '' : 's'} (${
-          bufferMode === 'area' ? 'Smart Area Buffer' : bufferMode === 'net' ? 'Net Sheets' : 'Flat Buffer'
-        }).`,
+        message: `Recalculated nests across ${grpCount} material group${grpCount === 1 ? '' : 's'} (${strategyLabel}).`,
       });
     }, 280);
   };
@@ -122,14 +142,24 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
           if (!prev?.category) {
             const lowerMat = mat.toLowerCase();
             if (
-              detectedSub === 'SOLID SURFACE' ||
+              detectedSub === 'SS' ||
               lowerMat.includes('solid surface') ||
-              lowerMat.includes('corian')
+              lowerMat.includes('corian') ||
+              lowerMat.includes('hi-macs') ||
+              lowerMat.includes('staron')
             ) {
               initialCategory = 'solid_surface';
             } else if (lowerMat.includes('loose')) {
               initialCategory = 'loose';
-            } else if (lowerMat.includes('1s')) {
+            } else if (
+              !lowerMat.includes('2s') &&
+              (lowerMat.includes('1s') ||
+                lowerMat.includes('bkr') ||
+                lowerMat.includes('backer') ||
+                lowerMat.includes('mcp') ||
+                lowerMat.includes('wmcp') ||
+                lowerMat.includes('bmcp'))
+            ) {
               initialCategory = 'laid_up_1s';
             }
           }
@@ -141,7 +171,7 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
             selected: prev !== undefined ? prev.selected : true,
             sheetSize: autoSheetSize,
             category: initialCategory,
-            substrate: prev?.substrate || (detectedSub === 'SOLID SURFACE' ? 'PB' : detectedSub),
+            substrate: prev?.substrate || (initialCategory === 'solid_surface' ? 'SS' : detectedSub),
             thickness: prev?.thickness || thickStr,
             faceLaminate: prev?.faceLaminate || '',
             backLaminate: prev?.backLaminate || '',
@@ -434,44 +464,31 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
     const targetMat = materialName || previewNest?.material || part?.material;
     const targetPartId = part?.originalPartId || part?.id;
 
-    let partDisplayName = '';
-    let isNowLocked = false;
+    const existingPart = (parseResult.parts || []).find(
+      (p) =>
+        p.id === targetPartId ||
+        (part?.originalPartId && (p.id === part.originalPartId || p.originalPartId === part.originalPartId))
+    );
+    const partDisplayName = existingPart?.partName || existingPart?.name || part?.partName || part?.name || 'Part';
+    const isNowLocked =
+      typeof part?.grainLocked === 'boolean'
+        ? part.grainLocked
+        : !(typeof existingPart?.grainLocked === 'boolean' ? existingPart.grainLocked : true);
 
-    // Update parseResult parts
+    // Update parseResult parts (which immediately triggers groupNestCalculations useMemo)
     setParseResult((prev) => {
       if (!prev) return prev;
-      const updatedParts = prev.parts.map((p) => {
-        const isMatch =
-          p.id === targetPartId ||
-          (part?.originalPartId && (p.id === part.originalPartId || p.originalPartId === part.originalPartId));
-        if (isMatch) {
-          partDisplayName = p.partName || p.name;
-          isNowLocked =
-            typeof part?.grainLocked === 'boolean'
-              ? part.grainLocked
-              : !(typeof p.grainLocked === 'boolean' ? p.grainLocked : true);
-          return { ...p, grainLocked: isNowLocked };
-        }
-        return p;
-      });
+      const matchesTarget = (p) =>
+        p.id === targetPartId ||
+        (part?.originalPartId && (p.id === part.originalPartId || p.originalPartId === part.originalPartId));
 
+      const updatedParts = prev.parts.map((p) => (matchesTarget(p) ? { ...p, grainLocked: isNowLocked } : p));
       const updatedGroups = (prev.materialGroups || []).map((grp) => {
         if (grp.material !== targetMat) return grp;
-        const groupParts = grp.parts.map((p) => {
-          const isMatch =
-            p.id === targetPartId ||
-            (part?.originalPartId && (p.id === part.originalPartId || p.originalPartId === part.originalPartId));
-          if (isMatch) {
-            partDisplayName = p.partName || p.name;
-            isNowLocked =
-              typeof part?.grainLocked === 'boolean'
-                ? part.grainLocked
-                : !(typeof p.grainLocked === 'boolean' ? p.grainLocked : true);
-            return { ...p, grainLocked: isNowLocked };
-          }
-          return p;
-        });
-        return { ...grp, parts: groupParts };
+        return {
+          ...grp,
+          parts: grp.parts.map((p) => (matchesTarget(p) ? { ...p, grainLocked: isNowLocked } : p)),
+        };
       });
 
       return {
@@ -481,25 +498,74 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
       };
     });
 
-    setHasPendingRenest(true);
+    setHasPendingRenest(false);
 
-    showToast({
-      type: 'info',
-      title: isNowLocked ? 'Grain Re-Locked' : 'Grain Unlocked',
-      message: isNowLocked
-        ? `${partDisplayName || 'Part'} grain direction locked. Click Re-Nest to recalculate layout.`
-        : `${partDisplayName || 'Part'} grain direction unlocked for rotation. Click Re-Nest to recalculate layout.`,
-    });
+    if (!previewNest) {
+      showToast({
+        type: 'info',
+        title: isNowLocked ? 'Grain Locked' : 'Grain Unlocked',
+        message: isNowLocked
+          ? `${partDisplayName} grain direction locked and nest recalculated.`
+          : `${partDisplayName} grain direction unlocked for rotation and nest recalculated.`,
+      });
+    }
   };
 
   const handleUnlockGrainAndRenest = handleToggleGrain;
+
+  const commitPushToMto = (itemsToAdd, currentSourceFile) => {
+    const existingCutlistForFile =
+      jobData?.items?.filter(
+        (it) =>
+          (it.source === 'cv-pnc' || it.source === 'cv-import') &&
+          (!it.sourceFile || it.sourceFile === currentSourceFile)
+      ) || [];
+    const existingOtherFiles =
+      jobData?.items?.filter(
+        (it) =>
+          (it.source === 'cv-pnc' || it.source === 'cv-import') &&
+          it.sourceFile &&
+          it.sourceFile !== currentSourceFile
+      ) || [];
+    const isUpdatingSameFile = existingCutlistForFile.length > 0;
+
+    if (setJobData) {
+      setJobData((prev) => {
+        const retained = prev.items.filter(
+          (it) =>
+            (it.source !== 'cv-pnc' && it.source !== 'cv-import') ||
+            (it.sourceFile && it.sourceFile !== currentSourceFile)
+        );
+        return {
+          ...prev,
+          items: [...retained, ...itemsToAdd],
+        };
+      });
+    } else {
+      onAddItems(itemsToAdd);
+    }
+
+    showToast({
+      type: 'success',
+      title: isUpdatingSameFile
+        ? 'Takeoff Synchronized'
+        : existingOtherFiles.length > 0
+        ? 'Cutlist Appended to MTO'
+        : 'Takeoff Updated',
+      message: `${isUpdatingSameFile ? 'Updated' : 'Added'} ${itemsToAdd.length} material line${
+        itemsToAdd.length === 1 ? '' : 's'
+      } in MTO document${existingOtherFiles.length > 0 ? ` (kept ${existingOtherFiles.length} from earlier imports)` : ''}.`,
+    });
+  };
 
   // Push Selected Groups to Right Panel MTO
   const handlePushSelectedToMto = () => {
     if (!parseResult || !parseResult.materialGroups) return;
 
+    const currentSourceFile = loadedPnc?.fileName || 'cv-text';
     const itemsToAdd = [];
     const skippedUnplaced = [];
+    const groupsWithUnplaced = [];
 
     parseResult.materialGroups.forEach((grp) => {
       const cfg = groupConfigs[grp.material];
@@ -507,9 +573,13 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
 
       const nestRes = groupNestCalculations[grp.material];
       const sheetQty = nestRes?.bufferedSheets ?? 0;
+      const unplacedCount = nestRes?.unplacedParts?.length || 0;
       if (sheetQty <= 0) {
         skippedUnplaced.push(grp.material);
         return;
+      }
+      if (unplacedCount > 0) {
+        groupsWithUnplaced.push(`${grp.material} (${unplacedCount} unplaced)`);
       }
       const targetSize = cfg.sheetSize || grp.defaultSheetSize || stockSheetSize;
 
@@ -536,6 +606,7 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
       itemsToAdd.push({
         id: generateId(),
         source: loadedPnc ? 'cv-pnc' : 'cv-import',
+        sourceFile: currentSourceFile,
         category,
         qty: sheetQty,
         thickness: category === 'loose' ? '' : (cfg.thickness || '3/4"'),
@@ -547,7 +618,7 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
         faceLaminate: cfg.faceLaminate || null,
         backLaminate: cfg.backLaminate || null,
         sameOnBothSides: cfg.sameOnBothSides !== false,
-        backerType: cfg.backerType || null,
+        backerType: cfg.category === 'laid_up_1s' ? (cfg.backerType || null) : null,
         customOverrideText: cfg.customOverrideText || null,
       });
     });
@@ -564,27 +635,16 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
       return;
     }
 
-    const currentSource = loadedPnc ? 'cv-pnc' : 'cv-import';
-    const existingCutlistItems = jobData?.items?.filter((it) => it.source === 'cv-pnc' || it.source === 'cv-import') || [];
-    const isUpdating = existingCutlistItems.length > 0;
-
-    if (setJobData) {
-      setJobData((prev) => {
-        const retained = prev.items.filter((it) => it.source !== 'cv-pnc' && it.source !== 'cv-import');
-        return {
-          ...prev,
-          items: [...retained, ...itemsToAdd],
-        };
+    if (groupsWithUnplaced.length > 0) {
+      setPendingPush({
+        itemsToAdd,
+        currentSourceFile,
+        groupsWithUnplaced,
       });
-    } else {
-      onAddItems(itemsToAdd);
+      return;
     }
 
-    showToast({
-      type: 'success',
-      title: isUpdating ? 'Takeoff Synchronized' : 'Takeoff Updated',
-      message: `${isUpdating ? 'Updated' : 'Pushed'} ${itemsToAdd.length} material line${itemsToAdd.length === 1 ? '' : 's'} in MTO document.`,
-    });
+    commitPushToMto(itemsToAdd, currentSourceFile);
   };
 
   return (
@@ -751,7 +811,7 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
             {/* Dynamic Re-Nest Action Button */}
             <button
               type="button"
-              onClick={handleRenest}
+              onClick={() => handleRenest()}
               disabled={isRenesting}
               className={`neu-btn px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 transition-all ${
                 isRenesting
@@ -875,8 +935,15 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
               max="50"
               value={wastePercent}
               onChange={(e) => {
-                const val = parseInt(e.target.value, 10);
-                setWastePercent(isNaN(val) ? 0 : val);
+                const raw = parseInt(e.target.value, 10);
+                const val = isNaN(raw) ? 0 : Math.max(0, Math.min(50, raw));
+                setWastePercent(val);
+                if (val === 0) {
+                  setBufferMode('net');
+                } else {
+                  lastNonZeroWasteRef.current = val;
+                  if (bufferMode === 'net') setBufferMode('area');
+                }
               }}
               className="neu-pressed px-2.5 py-1 text-xs font-semibold w-full text-slate-700 dark:text-slate-200 focus:outline-none"
             />
@@ -891,13 +958,15 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
               <button
                 type="button"
                 onClick={() => {
+                  const nextWaste = wastePercent === 0 ? (lastNonZeroWasteRef.current || 10) : wastePercent;
                   setBufferMode('area');
-                  handleRenest();
+                  if (wastePercent === 0) setWastePercent(nextWaste);
+                  handleRenest('area', nextWaste);
                 }}
                 className={`px-2.5 py-1 rounded text-[11px] font-bold transition-all ${
                   bufferMode === 'area'
                     ? 'neu-btn-active text-blue-700 dark:text-blue-400'
-                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
                 title="Unused sheet offcut covers waste first. Only adds an extra sheet if waste exceeds available offcut."
               >
@@ -906,13 +975,15 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
               <button
                 type="button"
                 onClick={() => {
+                  const nextWaste = wastePercent === 0 ? (lastNonZeroWasteRef.current || 10) : wastePercent;
                   setBufferMode('flat');
-                  handleRenest();
+                  if (wastePercent === 0) setWastePercent(nextWaste);
+                  handleRenest('flat', nextWaste);
                 }}
                 className={`px-2.5 py-1 rounded text-[11px] font-bold transition-all ${
                   bufferMode === 'flat'
                     ? 'neu-btn-active text-blue-700 dark:text-blue-400'
-                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
                 title="Applies flat sheet count multiplier"
               >
@@ -923,12 +994,12 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
                 onClick={() => {
                   setBufferMode('net');
                   setWastePercent(0);
-                  handleRenest();
+                  handleRenest('net', 0);
                 }}
                 className={`px-2.5 py-1 rounded text-[11px] font-bold transition-all ${
-                  bufferMode === 'net' || wastePercent === 0
+                  bufferMode === 'net'
                     ? 'neu-btn-active text-blue-700 dark:text-blue-400'
-                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
                 title="Exact net sheets with zero waste buffer"
               >
@@ -937,12 +1008,35 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
             </div>
           </div>
 
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 italic">
-            {bufferMode === 'area'
-              ? 'Offcut on nested sheets absorbs waste buffer before adding sheets.'
-              : bufferMode === 'net'
-              ? 'Order strictly the net sheets nested by the engine.'
-              : 'Direct sheet multiplier threshold.'}
+          <div className="flex flex-wrap items-center gap-3">
+            <label
+              htmlFor="exp-shaped-render-toggle"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300/70 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 cursor-pointer select-none hover:border-indigo-400 transition-colors"
+              title="Experimental: Render full shaped part perimeters and interior CNC cutouts from .PNC geometry"
+            >
+              <input
+                id="exp-shaped-render-toggle"
+                type="checkbox"
+                checked={experimentalShapedRender}
+                onChange={(e) => setExperimentalShapedRender(e.target.checked)}
+                className="w-3.5 h-3.5 rounded text-indigo-600 border-slate-300 focus:ring-0 cursor-pointer"
+              />
+              <Icon name="science" className="text-sm text-indigo-600 dark:text-indigo-400" />
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                Shaped Part Render
+              </span>
+              <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-200">
+                Experimental
+              </span>
+            </label>
+
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 italic">
+              {bufferMode === 'area'
+                ? 'Offcut on nested sheets absorbs waste buffer before adding sheets.'
+                : bufferMode === 'net'
+                ? 'Order strictly the net sheets nested by the engine.'
+                : 'Direct sheet multiplier threshold.'}
+            </div>
           </div>
         </div>
 
@@ -1124,7 +1218,9 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
                                         {cfg.faceLaminate}
                                         {cfg.category === 'laid_up_2s' && !cfg.sameOnBothSides && cfg.backLaminate && cfg.backLaminate !== cfg.faceLaminate
                                           ? ` / ${cfg.backLaminate}`
-                                          : (cfg.category === 'laid_up_2s' ? ' (2S Same)' : (cfg.backerType ? ` - ${cfg.backerType}` : ''))}
+                                          : (cfg.category === 'laid_up_2s'
+                                              ? ' (2S Same)'
+                                              : (cfg.category === 'laid_up_1s' && cfg.backerType ? ` - ${cfg.backerType}` : ''))}
                                       </span>
                                     </button>
                                   </div>
@@ -1150,22 +1246,15 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
                             </div>
                           </td>
 
-                          {/* Parts (Hover for Sq Ft tooltip) */}
+                          {/* Parts */}
                           <td className="py-3 px-2 text-center">
-                            <div className="relative inline-flex flex-col items-center group">
-                              <span
-                                className="font-bold font-mono text-slate-800 dark:text-slate-200 cursor-help underline decoration-dotted decoration-slate-400 dark:decoration-slate-500 underline-offset-4 hover:text-blue-600 dark:hover:text-blue-400 transition-colors select-none"
-                                title={`${grp.totalSqFt.toFixed(2)} sq ft`}
-                              >
+                            <div className="inline-flex flex-col items-center">
+                              <span className="font-bold font-mono text-slate-800 dark:text-slate-200">
                                 {grp.totalParts} parts
                               </span>
-                              {/* Hover Tooltip Notification */}
-                              <div className="pointer-events-none absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-30 flex flex-col items-center whitespace-nowrap shadow-lg">
-                                <div className="neu-flat px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-800 dark:text-slate-100 border border-slate-300/80 dark:border-slate-700/80 bg-white dark:bg-slate-800">
-                                  <span className="font-mono text-blue-600 dark:text-blue-400 font-bold">{grp.totalSqFt.toFixed(2)}</span> sq ft
-                                </div>
-                                <div className="w-2 h-2 -mt-1 rotate-45 border-r border-b border-slate-300/80 dark:border-slate-700/80 bg-white dark:bg-slate-800"></div>
-                              </div>
+                              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                                {grp.totalSqFt.toFixed(2)} sq ft
+                              </span>
                             </div>
                           </td>
 
@@ -1207,36 +1296,49 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
 
                           {/* Nested Sheets Calculation */}
                           <td className={`py-3 px-2 text-center transition-all duration-200 ${isRenesting ? 'opacity-40 scale-95' : ''}`}>
-                            <div className="relative inline-flex flex-col items-center group">
-                              <span
-                                className="font-bold font-mono text-blue-700 dark:text-blue-400 text-sm cursor-help underline decoration-dotted decoration-slate-400 dark:decoration-slate-500 underline-offset-4 hover:text-blue-600 dark:hover:text-blue-300 transition-colors select-none"
-                                title={`${nestRes?.utilizationPercent || 0}% yield`}
-                              >
-                                {nestRes?.bufferedSheets || 1}{' '}
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-normal">
-                                  ({nestRes?.totalSheets || 1} net)
-                                </span>
-                              </span>
-                              {/* Hover Tooltip Notification for Yield */}
-                              <div className="pointer-events-none absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-30 flex flex-col items-center whitespace-nowrap shadow-lg">
-                                <div className="neu-flat px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-800 dark:text-slate-100 border border-slate-300/80 dark:border-slate-700/80 bg-white dark:bg-slate-800">
-                                  <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">{nestRes?.utilizationPercent || 0}%</span> yield
-                                </div>
-                                <div className="w-2 h-2 -mt-1 rotate-45 border-r border-b border-slate-300/80 dark:border-slate-700/80 bg-white dark:bg-slate-800"></div>
-                              </div>
-                            </div>
+                            {(() => {
+                              const bufferedSheets = nestRes?.bufferedSheets ?? 0;
+                              const totalSheets = nestRes?.totalSheets ?? 0;
+                              const unplacedCount = nestRes?.unplacedParts?.length || 0;
+                              return (
+                                <div className="inline-flex flex-col items-center">
+                                  <span className="font-bold font-mono text-blue-700 dark:text-blue-400 text-sm">
+                                    {bufferedSheets}{' '}
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-normal">
+                                      ({totalSheets} net)
+                                    </span>
+                                  </span>
+                                  <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                                    {nestRes?.utilizationPercent || 0}% yield
+                                  </span>
 
-                            {/* Offcut Covers Badge */}
-                            {nestRes?.bufferedSheets === nestRes?.totalSheets && wastePercent > 0 && bufferMode === 'area' && (
-                              <div className="mt-1">
-                                <span
-                                  className="inline-block text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-medium border border-emerald-300/40 dark:border-emerald-800/50"
-                                  title="Unutilized sheet offcut fully covers requested waste buffer without needing an extra sheet"
-                                >
-                                  offcut covers
-                                </span>
-                              </div>
-                            )}
+                                  {/* Unplaced Parts Warning Badge */}
+                                  {unplacedCount > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPreviewNest({ nest: nestRes, material: grp.material })}
+                                      className="mt-1 inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 font-bold border border-amber-400/50 hover:bg-amber-200 dark:hover:bg-amber-900/70 transition-colors"
+                                      title="Some parts could not be placed on this sheet. Click to inspect and unlock grain or change sheet size."
+                                    >
+                                      <Icon name="warning" className="text-xs" />
+                                      <span>{unplacedCount} unplaced</span>
+                                    </button>
+                                  )}
+
+                                  {/* Offcut Covers Badge */}
+                                  {unplacedCount === 0 && totalSheets > 0 && bufferedSheets === totalSheets && wastePercent > 0 && bufferMode === 'area' && (
+                                    <div className="mt-1">
+                                      <span
+                                        className="inline-block text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-medium border border-emerald-300/40 dark:border-emerald-800/50"
+                                        title="Unutilized sheet offcut fully covers requested waste buffer without needing an extra sheet"
+                                      >
+                                        offcut covers
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           {/* View SVG Nest Button */}
@@ -1328,29 +1430,68 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
           </div>
 
           {/* 5. Push Action Strip */}
-          <div className="flex items-center justify-between pt-2">
-            <div className="text-xs text-slate-600 dark:text-slate-300">
-              Selected: <strong>{Object.values(groupConfigs).filter((c) => c.selected).length}</strong> of{' '}
-              {parseResult.materialGroups.length} material groups
-            </div>
-            <button
-              type="button"
-              onClick={handlePushSelectedToMto}
-              className="neu-btn-primary px-5 py-2 text-xs font-bold flex items-center gap-2 shadow-md"
-            >
-              <Icon
-                name={jobData?.items?.some((it) => it.source === 'cv-pnc' || it.source === 'cv-import') ? 'sync' : 'arrow_forward'}
-                className="text-base text-white"
-              />
-              <span>
-                {jobData?.items?.some((it) => it.source === 'cv-pnc' || it.source === 'cv-import')
-                  ? 'Update Takeoff in MTO Document'
-                  : 'Push to MTO Document'}
-              </span>
-            </button>
-          </div>
+          {(() => {
+            const currentSourceFile = loadedPnc?.fileName || 'cv-text';
+            const hasSameSource = jobData?.items?.some(
+              (it) =>
+                (it.source === 'cv-pnc' || it.source === 'cv-import') &&
+                (!it.sourceFile || it.sourceFile === currentSourceFile)
+            );
+            const hasOtherSource = jobData?.items?.some(
+              (it) =>
+                (it.source === 'cv-pnc' || it.source === 'cv-import') &&
+                it.sourceFile &&
+                it.sourceFile !== currentSourceFile
+            );
+            return (
+              <div className="flex items-center justify-between pt-2">
+                <div className="text-xs text-slate-600 dark:text-slate-300">
+                  Selected: <strong>{Object.values(groupConfigs).filter((c) => c.selected).length}</strong> of{' '}
+                  {parseResult.materialGroups.length} material groups
+                </div>
+                <button
+                  type="button"
+                  onClick={handlePushSelectedToMto}
+                  className="neu-btn-primary px-5 py-2 text-xs font-bold flex items-center gap-2 shadow-md"
+                >
+                  <Icon
+                    name={hasSameSource ? 'sync' : hasOtherSource ? 'playlist_add' : 'arrow_forward'}
+                    className="text-base text-white"
+                  />
+                  <span>
+                    {hasSameSource
+                      ? 'Update Takeoff in MTO Document'
+                      : hasOtherSource
+                      ? 'Append Cutlist to MTO Document'
+                      : 'Push to MTO Document'}
+                  </span>
+                </button>
+              </div>
+            );
+          })()}
         </div>
       )}
+
+      {/* Unplaced Parts Push Confirmation */}
+      <ConfirmDialog
+        isOpen={Boolean(pendingPush)}
+        title="Push Takeoff With Unplaced Parts?"
+        message={
+          pendingPush
+            ? `The following selected material groups have parts that did not fit on their stock sheets and are NOT included in sheet counts: ${pendingPush.groupsWithUnplaced.join(', ')}. Inspect View Nest to unlock grain or increase sheet size, or proceed anyway.`
+            : ''
+        }
+        confirmLabel="Push Anyway"
+        cancelLabel="Cancel & Inspect"
+        variant="danger"
+        onConfirm={() => {
+          if (pendingPush) {
+            commitPushToMto(pendingPush.itemsToAdd, pendingPush.currentSourceFile);
+          }
+          setPendingPush(null);
+        }}
+        onCancel={() => setPendingPush(null)}
+      />
 
       {/* SVG Nest Preview Modal */}
       {previewNest && (
@@ -1360,9 +1501,11 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
           wasteBufferPercent={wastePercent}
           onToggleGrain={handleToggleGrain}
           onUnlockGrain={handleToggleGrain}
-          onRenest={handleRenest}
+          onRenest={() => handleRenest()}
           isRenesting={isRenesting}
           hasPendingRenest={hasPendingRenest}
+          experimentalShapedRender={experimentalShapedRender}
+          onToggleExperimentalShapedRender={() => setExperimentalShapedRender((prev) => !prev)}
           onClose={() => {
             setPreviewNest(null);
             if (hasPendingRenest) {

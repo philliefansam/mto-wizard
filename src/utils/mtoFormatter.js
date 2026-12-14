@@ -106,6 +106,19 @@ export function parseJobAndProjectFromPath(pathOrFolderName) {
 }
 
 /**
+ * Normalize modal/legacy category variants ('laid_up_2s' / 'laid_up_1s') into canonical MTO categories
+ */
+export function normalizeMtoCategory(rawCategory, rawSides) {
+  if (rawCategory === 'laid_up_2s') {
+    return { category: 'laid_up', sides: rawSides || '2S' };
+  }
+  if (rawCategory === 'laid_up_1s') {
+    return { category: 'laid_up', sides: rawSides || '1S' };
+  }
+  return { category: rawCategory, sides: rawSides };
+}
+
+/**
  * Standardized Shop Description Generator
  * Matches MTO-KOP RD BLD 12.pdf layout conventions
  */
@@ -114,15 +127,16 @@ export function formatMtoDescription(item, showSubstrateTag = false) {
     return item.customOverrideText.trim();
   }
 
+  const { category: normCategory, sides: normSides } = normalizeMtoCategory(item.category, item.sides);
   const thickness = item.thickness ? item.thickness.trim() : '';
   const rawMaterialName = item.materialName ? item.materialName.trim() : 'Unspecified Material';
   const sheetSize = item.sheetSize ? item.sheetSize.trim() : '4x8';
-  const sides = item.sides ? item.sides.trim() : '';
+  const sides = normSides ? normSides.trim() : '';
   const substrate = item.substrate ? item.substrate.trim() : '';
 
   // Clean leading thickness from material name if thickness is already prefixed
   let materialName = rawMaterialName;
-  if (thickness && item.category !== 'loose') {
+  if (thickness && normCategory !== 'loose') {
     const rawThickNoUnit = thickness.replace(/["']/g, '').trim();
     if (rawThickNoUnit) {
       const escaped = rawThickNoUnit.replace(/[/\\^$*+?.()|[\]{}]/g, '\\$&');
@@ -131,7 +145,7 @@ export function formatMtoDescription(item, showSubstrateTag = false) {
     }
   }
 
-  if (item.category === 'laid_up') {
+  if (normCategory === 'laid_up') {
     if (showSubstrateTag && substrate) {
       // e.g. 3/4" PB Wilsonart Sap Walnut 8221-38 (4x8) 2S
       return [thickness, substrate, materialName, `(${sheetSize})`, sides].filter(Boolean).join(' ');
@@ -141,12 +155,12 @@ export function formatMtoDescription(item, showSubstrateTag = false) {
     return [thickness, materialName, `(${sheetSize})`, sides].filter(Boolean).join(' ');
   }
 
-  if (item.category === 'loose') {
+  if (normCategory === 'loose') {
     // Plain loose sheets — no thickness prefix: e.g. Wilsonart Sap Walnut 8221-38 (4x8) LOOSE SHEET
     return [materialName, `(${sheetSize})`, 'LOOSE SHEET'].filter(Boolean).join(' ');
   }
 
-  if (item.category === 'solid_surface') {
+  if (normCategory === 'solid_surface') {
     // e.g. 1/2" Corian Glacier Ice (30x144)
     return [thickness, materialName, `(${sheetSize})`].filter(Boolean).join(' ');
   }
@@ -176,9 +190,10 @@ export function calculateComponentBreakdown(mtoItems = []) {
     if (sheetSize === '61x109' && (substrate === 'PB' || !substrate)) {
       substrate = 'MCP';
     }
-    const sides = (item.sides || '').trim().toUpperCase();
+    const { category: normCategory, sides: normSides } = normalizeMtoCategory(item.category, item.sides);
+    const sides = (normSides || '').trim().toUpperCase();
 
-    if (item.category === 'laid_up') {
+    if (normCategory === 'laid_up') {
       // 1. Raw Substrate Core Sheet Breakdown
       const subKey = `${sheetSize} ${thickness} ${substrate}`.trim();
       substratesMap.set(subKey, (substratesMap.get(subKey) || 0) + qty);
@@ -212,13 +227,13 @@ export function calculateComponentBreakdown(mtoItems = []) {
         // Raw Core Only or unspecified sides
         // No laminate added
       }
-    } else if (item.category === 'loose') {
+    } else if (normCategory === 'loose') {
       // Direct loose laminate sheets (if 61x109 specified, maps to 5x10 for purchasing)
       const lamSheetSize = sheetSize === '61x109' ? '5x10' : sheetSize;
       const lamName = item.faceLaminate || materialName;
       const lamKey = `${lamName} (${lamSheetSize})`;
       laminatesMap.set(lamKey, (laminatesMap.get(lamKey) || 0) + qty);
-    } else if (item.category === 'solid_surface') {
+    } else if (normCategory === 'solid_surface') {
       const ssKey = `${thickness} ${materialName} (${sheetSize})`.trim();
       solidSurfacesMap.set(ssKey, (solidSurfacesMap.get(ssKey) || 0) + qty);
     } else {

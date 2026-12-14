@@ -1,13 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Icon from './Icon';
 import ConfirmDialog from './ConfirmDialog';
+import { useToast } from './Toast';
 import {
   linkJobDirectory,
   saveMtoJson,
   promptOpenMtoJsonFile,
-  supportsDirectoryPicker,
 } from '../utils/fileSystem';
 import { SAMPLE_MTO_STATE } from '../utils/mtoFormatter';
+
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
+const BUILD_DATE = typeof __BUILD_DATE__ !== 'undefined' ? __BUILD_DATE__ : '';
 
 export default function TopJobBar({
   jobData,
@@ -21,8 +24,10 @@ export default function TopJobBar({
   setThemeMode,
   effectiveTheme,
 }) {
+  const { showToast } = useToast();
   const [saveStatus, setSaveStatus] = useState(null);
   const [pendingLoadData, setPendingLoadData] = useState(null);
+  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const dateInputRef = useRef(null);
 
   // Cycle through: System Auto -> Dark -> Light -> System Auto
@@ -65,7 +70,9 @@ export default function TopJobBar({
   // Sync engineer to localStorage
   useEffect(() => {
     if (jobData.engineer) {
-      localStorage.setItem('mto_engineer', jobData.engineer);
+      try {
+        localStorage.setItem('mto_engineer', jobData.engineer);
+      } catch {}
     }
   }, [jobData.engineer]);
 
@@ -90,6 +97,22 @@ export default function TopJobBar({
         mtoFiles: res.mtoFiles || [],
         cvExports: res.cvExports || [],
       });
+
+      showToast({
+        type: 'success',
+        title: 'Folder Linked',
+        message: `Linked "${res.folderName}" (${res.cvExports?.length || 0} cutlist file${res.cvExports?.length === 1 ? '' : 's'} found).`,
+      });
+    } else if (!res.aborted) {
+      showToast({
+        type: res.unsupported ? 'warning' : 'error',
+        title: res.unsupported ? 'Browser Folder Access Unsupported' : 'Folder Link Failed',
+        message:
+          res.message ||
+          res.error ||
+          'Could not access the selected folder. Try Chrome/Edge or drag-and-drop files directly.',
+        duration: 5000,
+      });
     }
   };
 
@@ -98,6 +121,12 @@ export default function TopJobBar({
     if (res.success) {
       setSaveStatus(res.direct ? 'Saved to folder' : 'Downloaded JSON');
       setTimeout(() => setSaveStatus(null), 3000);
+    } else {
+      showToast({
+        type: 'error',
+        title: 'Save Failed',
+        message: res.error || 'Could not export MTO JSON file.',
+      });
     }
   };
 
@@ -120,19 +149,39 @@ export default function TopJobBar({
         setPendingLoadData(res.data);
       } else {
         applyLoadedJson(res.data);
+        showToast({
+          type: 'success',
+          title: 'Takeoff Loaded',
+          message: `Loaded "${res.data.jobName || 'MTO Project'}" from JSON.`,
+        });
       }
+    } else if (!res.aborted) {
+      showToast({
+        type: 'error',
+        title: 'Invalid MTO JSON File',
+        message: res.error || 'Could not parse the selected MTO JSON file.',
+      });
     }
   };
 
-  const handleLoadDemo = () => {
+  const applyDemoData = () => {
     setJobData({
       jobName: SAMPLE_MTO_STATE.jobName,
       jobNumber: SAMPLE_MTO_STATE.jobNumber,
       engineer: SAMPLE_MTO_STATE.engineer,
       date: SAMPLE_MTO_STATE.date,
-      items: JSON.parse(JSON.stringify(SAMPLE_MTO_STATE.items)),
-      hardware: SAMPLE_MTO_STATE.hardware ? JSON.parse(JSON.stringify(SAMPLE_MTO_STATE.hardware)) : [],
+      items: structuredClone(SAMPLE_MTO_STATE.items),
+      hardware: SAMPLE_MTO_STATE.hardware ? structuredClone(SAMPLE_MTO_STATE.hardware) : [],
     });
+  };
+
+  const handleLoadDemo = () => {
+    const hasExisting = (jobData.items?.length || 0) > 0 || (jobData.hardware?.length || 0) > 0;
+    if (hasExisting) {
+      setShowDemoConfirm(true);
+    } else {
+      applyDemoData();
+    }
   };
 
   return (
@@ -143,9 +192,15 @@ export default function TopJobBar({
           <Icon name="inventory_2" className="text-2xl text-white" />
         </div>
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-800 dark:text-slate-100 font-geometric">
+          <h1 className="text-xl font-bold tracking-tight text-slate-800 dark:text-slate-100 font-geometric leading-tight">
             MTO WIZARD
           </h1>
+          <div
+            className="text-[10px] font-mono text-slate-500 dark:text-slate-400 tracking-tight"
+            title={BUILD_DATE ? `Build ${APP_VERSION} (${BUILD_DATE})` : `Version ${APP_VERSION}`}
+          >
+            v{APP_VERSION}{BUILD_DATE ? ` · ${BUILD_DATE}` : ''}
+          </div>
         </div>
       </div>
 
@@ -261,6 +316,7 @@ export default function TopJobBar({
           type="button"
           onClick={handleCycleTheme}
           className="neu-icon-btn px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
+          aria-label={`Cycle theme mode (currently ${themeMode})`}
           title={`Theme: ${themeMode === 'system' ? `System Auto (${effectiveTheme === 'dark' ? 'Dark' : 'Light'})` : themeMode}. Click to cycle System / Dark / Light.`}
         >
           <Icon
@@ -291,6 +347,7 @@ export default function TopJobBar({
 
         {/* Link Folder Button */}
         <button
+          type="button"
           onClick={handleLinkFolder}
           className={`neu-icon-btn px-3 py-2 text-xs font-semibold ${
             linkedFolder ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-300'
@@ -307,6 +364,7 @@ export default function TopJobBar({
 
         {/* Demo Preset */}
         <button
+          type="button"
           onClick={handleLoadDemo}
           className="neu-icon-btn px-3 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300"
           title="Load KOP RD BLD 12 sample takeoff"
@@ -317,6 +375,7 @@ export default function TopJobBar({
 
         {/* Load JSON */}
         <button
+          type="button"
           onClick={handleLoadJson}
           className="neu-icon-btn px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300"
           title="Load MTO JSON file"
@@ -327,6 +386,7 @@ export default function TopJobBar({
 
         {/* Save JSON */}
         <button
+          type="button"
           onClick={handleSaveJson}
           className="neu-icon-btn px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-400"
           title="Save MTO JSON file"
@@ -337,9 +397,11 @@ export default function TopJobBar({
 
         {/* Reset */}
         <button
+          type="button"
           onClick={onReset}
           className="neu-icon-btn px-2.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300"
           title="Reset all takeoff items and fields"
+          aria-label="Reset project"
         >
           <Icon name="restart_alt" className="text-rose-600 dark:text-rose-400 text-lg" />
         </button>
@@ -355,6 +417,18 @@ export default function TopJobBar({
           setPendingLoadData(null);
         }}
         onCancel={() => setPendingLoadData(null)}
+      />
+      <ConfirmDialog
+        isOpen={showDemoConfirm}
+        title="Load Demo Project?"
+        message="This will replace your current job metadata, materials, and hardware items with the sample KOP RD BLD 12 takeoff."
+        confirmLabel="Load Demo"
+        variant="danger"
+        onConfirm={() => {
+          applyDemoData();
+          setShowDemoConfirm(false);
+        }}
+        onCancel={() => setShowDemoConfirm(false)}
       />
     </header>
   );

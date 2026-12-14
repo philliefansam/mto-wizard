@@ -1,5 +1,6 @@
 import { Buffer } from 'buffer';
 import MDBReader from 'mdb-reader';
+import { outlineXmlToSvgPath } from './pncGeometry';
 
 // Ensure Buffer is available in global browser scope for mdb-reader
 if (typeof window !== 'undefined' && !window.Buffer) {
@@ -104,6 +105,37 @@ export function parsePncBinary(data) {
       }
     }
 
+    // 3b. Parse PartOperations interior cutout/pocket outlines keyed by PartID
+    const opsByPartId = new Map();
+    if (tableNames.includes('PartOperations')) {
+      const opsTable = reader.getTable('PartOperations');
+      const opsData = opsTable.getData();
+      for (const op of opsData) {
+        if (!op.Outline || typeof op.Outline !== 'string' || !op.Outline.trim()) continue;
+        const rotX = Number(op.RotX) || 0;
+        const rotY = Number(op.RotY) || 0;
+        const rotZ = Number(op.RotZ) || 0;
+        const opPath = outlineXmlToSvgPath(
+          op.Outline,
+          Number(op.PosX) || 0,
+          Number(op.PosY) || 0,
+          rotX,
+          rotY,
+          rotZ
+        );
+        if (opPath) {
+          if (!opsByPartId.has(op.PartID)) {
+            opsByPartId.set(op.PartID, []);
+          }
+          opsByPartId.get(op.PartID).push({
+            path: opPath,
+            depth: Number(op.Depth) || 0,
+            isBackFace: Math.abs(rotX) >= 90 || Math.abs(rotY) >= 90,
+          });
+        }
+      }
+    }
+
     // 4. Parse Parts
     const partsTable = reader.getTable('Parts');
     const rawParts = partsTable.getData();
@@ -133,6 +165,19 @@ export function parsePncBinary(data) {
         ? `${asm.name} #${asm.number} — ${partName}${internalName ? ` (${internalName})` : ''}`
         : `${partName}${internalName ? ` (${internalName})` : ''}`;
 
+      const outlinePath = p.Outline ? outlineXmlToSvgPath(p.Outline) : '';
+      const rawOps = opsByPartId.get(p.ID) || [];
+      const cutoutPaths = [];
+      const pocketPaths = [];
+      for (const op of rawOps) {
+        const isThroughCut = !op.isBackFace && op.depth >= mat.thick - 0.02;
+        if (isThroughCut) {
+          cutoutPaths.push(op.path);
+        } else {
+          pocketPaths.push(op.path);
+        }
+      }
+
       parsedParts.push({
         id: `pnc-${p.ID || i}-${Date.now()}`,
         name: fullLabel,
@@ -149,6 +194,10 @@ export function parsePncBinary(data) {
         width: parseFloat(width.toFixed(4)),
         qty,
         grainLocked: Boolean(mat.grain),
+        shaped: Boolean(p.Shaped && outlinePath),
+        outlinePath,
+        cutoutPaths,
+        pocketPaths,
         areaSqFt: (length * width * qty) / 144,
         banding: p.Banding || '',
         bandingCode: p.BandingCode || '',

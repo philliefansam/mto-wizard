@@ -91,9 +91,35 @@ export default function MtoDocumentPanel({
       ...prev,
       items: prev.items.map((it) => {
         if (it.id === laminateModalItem.id) {
+          let nextCategory = updatedData.category || it.category;
+          let nextSides = it.sides;
+          let nextThickness = updatedData.thickness ?? it.thickness;
+          let nextSubstrate = updatedData.substrate ?? it.substrate;
+
+          if (updatedData.category === 'laid_up_2s') {
+            nextCategory = 'laid_up';
+            nextSides = '2S';
+          } else if (updatedData.category === 'laid_up_1s') {
+            nextCategory = 'laid_up';
+            nextSides = '1S';
+          } else if (updatedData.category === 'loose') {
+            nextCategory = 'loose';
+            nextSides = 'LOOSE SHEET';
+            nextThickness = '';
+            nextSubstrate = '';
+          } else if (updatedData.category === 'solid_surface') {
+            nextCategory = 'solid_surface';
+            nextSides = '';
+            nextSubstrate = 'SS';
+          }
+
           return {
             ...it,
             ...updatedData,
+            category: nextCategory,
+            sides: nextSides,
+            thickness: nextThickness,
+            substrate: nextSubstrate,
             materialName: updatedData.faceLaminate || it.materialName,
           };
         }
@@ -606,16 +632,18 @@ export default function MtoDocumentPanel({
                               <button
                                 type="button"
                                 onClick={() => handleUpdateQty(item.id, -1)}
-                                className="w-4 h-4 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[10px]"
+                                className="w-6 h-6 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 flex items-center justify-center text-xs"
                                 title="Decrease qty"
+                                aria-label="Decrease quantity"
                               >
                                 <Icon name="remove" className="text-xs" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleUpdateQty(item.id, 1)}
-                                className="w-4 h-4 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[10px]"
+                                className="w-6 h-6 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 flex items-center justify-center text-xs"
                                 title="Increase qty"
+                                aria-label="Increase quantity"
                               >
                                 <Icon name="add" className="text-xs" />
                               </button>
@@ -644,8 +672,9 @@ export default function MtoDocumentPanel({
                               <button
                                 type="button"
                                 onClick={() => handleSaveEdit(item.id)}
-                                className="p-1 rounded bg-blue-600 text-white flex items-center justify-center"
+                                className="p-1.5 rounded bg-blue-600 text-white flex items-center justify-center"
                                 title="Save"
+                                aria-label="Save description"
                               >
                                 <Icon name="check" className="text-base text-white" />
                               </button>
@@ -672,24 +701,27 @@ export default function MtoDocumentPanel({
                             <button
                               type="button"
                               onClick={() => handleOpenLaminateModal(item)}
-                              className="p-1 text-blue-500 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 rounded flex items-center"
+                              className="p-1.5 text-blue-500 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 rounded flex items-center"
                               title="Search laminate catalog & configure"
+                              aria-label="Assign laminate"
                             >
                               <Icon name="palette" className="text-base" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleStartEdit(item)}
-                              className="p-1 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 rounded flex items-center"
+                              className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 rounded flex items-center"
                               title="Edit text manually"
+                              aria-label="Edit text manually"
                             >
                               <Icon name="edit" className="text-base" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteItem(item.id)}
-                              className="p-1 text-rose-400 hover:text-rose-600 rounded flex items-center"
+                              className="p-1.5 text-rose-400 hover:text-rose-600 rounded flex items-center"
                               title="Delete row"
+                              aria-label="Delete row"
                             >
                               <Icon name="delete" className="text-base" />
                             </button>
@@ -864,16 +896,18 @@ export default function MtoDocumentPanel({
                                 <button
                                   type="button"
                                   onClick={() => handleUpdateHardwareQty(hw.id, -1)}
-                                  className="w-4 h-4 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[10px]"
+                                  className="w-6 h-6 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 flex items-center justify-center text-xs"
                                   title="Decrease qty"
+                                  aria-label="Decrease quantity"
                                 >
                                   <Icon name="remove" className="text-xs" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleUpdateHardwareQty(hw.id, 1)}
-                                  className="w-4 h-4 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[10px]"
+                                  className="w-6 h-6 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 flex items-center justify-center text-xs"
                                   title="Increase qty"
+                                  aria-label="Increase quantity"
                                 >
                                   <Icon name="add" className="text-xs" />
                                 </button>
@@ -933,16 +967,18 @@ export default function MtoDocumentPanel({
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditHardware(hw)}
-                                className="p-1 text-slate-400 dark:text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 rounded flex items-center"
+                                className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 rounded flex items-center"
                                 title="Edit hardware item"
+                                aria-label="Edit hardware item"
                               >
                                 <Icon name="edit" className="text-base" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteHardware(hw.id)}
-                                className="p-1 text-rose-400 hover:text-rose-600 rounded flex items-center"
+                                className="p-1.5 text-rose-400 hover:text-rose-600 rounded flex items-center"
                                 title="Delete hardware item"
+                                aria-label="Delete hardware item"
                               >
                                 <Icon name="delete" className="text-base" />
                               </button>
@@ -961,7 +997,7 @@ export default function MtoDocumentPanel({
         {/* Document Footer */}
         <footer className="mt-12 pt-3 border-t-2 border-slate-400 flex items-center justify-end font-geometric">
           <div className="text-base sm:text-lg text-slate-900 dark:text-slate-100 font-normal">
-            {jobData.date || '06/04/26'}
+            {jobData.date || new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: '2-digit' })}
           </div>
         </footer>
       </div>

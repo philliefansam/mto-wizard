@@ -66,13 +66,15 @@ export default function MaterialWizard({ onAddItems }) {
 
   const [feedbackMsg, setFeedbackMsg] = useState(null);
 
-  // Segmented Laminate autofill suggestions (Wilsonart & Formica)
+  // Segmented catalog autofill suggestions (Wilsonart, Formica & Corian)
   const searchResult = useMemo(() => {
     if (!materialName || !materialName.trim()) {
-      return { wilsonart: [], formica: [], all: [], totalMatches: 0 };
+      return { wilsonart: [], formica: [], corian: [], all: [], totalMatches: 0 };
     }
-    return searchLaminates(materialName, 8);
-  }, [materialName]);
+    return searchLaminates(materialName, 8, {
+      preferBrand: category === 'solid_surface' ? 'corian' : null,
+    });
+  }, [materialName, category]);
 
   const allSuggestions = searchResult.all;
   const isExactMatch = allSuggestions.length === 1 && allSuggestions[0].label.toLowerCase() === materialName.trim().toLowerCase();
@@ -113,7 +115,9 @@ export default function MaterialWizard({ onAddItems }) {
     setRecentMaterials((prev) => {
       const filtered = prev.filter((m) => m.toLowerCase() !== clean.toLowerCase());
       const updated = [clean, ...filtered].slice(0, 8);
-      localStorage.setItem('mto_recent_materials', JSON.stringify(updated));
+      try {
+        localStorage.setItem('mto_recent_materials', JSON.stringify(updated));
+      } catch {}
       return updated;
     });
   };
@@ -357,10 +361,10 @@ export default function MaterialWizard({ onAddItems }) {
       {/* Step 2: Material / Laminate Name Input & Recents */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label htmlFor="wizard-material-name" className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-geometric cursor-pointer">
+          <label htmlFor="wizard-material-name" className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 font-geometric cursor-pointer">
             Step 2 — {category === 'solid_surface' ? 'Solid Surface / Core Name' : 'Laminate / Finish Name'}
           </label>
-          <span className="text-[11px] text-slate-400 dark:text-slate-500">Search by name or number (e.g. Wilsonart 8221, Formica 949, White, Walnut)</span>
+          <span className="text-[11px] text-slate-600 dark:text-slate-400">Search by name or number (e.g. Wilsonart 8221, Formica 949, Corian Glacier Ice)</span>
         </div>
 
         <div className="relative">
@@ -390,7 +394,7 @@ export default function MaterialWizard({ onAddItems }) {
                 }, 200);
               }}
               onKeyDown={handleKeyDown}
-              placeholder="e.g. Wilsonart Sap Walnut 8221-38, Formica White 949, or custom (PL-1)"
+              placeholder="e.g. Wilsonart Sap Walnut 8221-38, Formica White 949, Corian Glacier Ice, or PL-1"
               className="w-full bg-transparent text-base sm:text-lg font-semibold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
               autoComplete="off"
               spellCheck="false"
@@ -406,8 +410,9 @@ export default function MaterialWizard({ onAddItems }) {
                   setHighlightedIndex(-1);
                   document.getElementById('wizard-material-name')?.focus();
                 }}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-full transition-colors"
+                className="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 p-1.5 rounded-full transition-colors"
                 title="Clear input"
+                aria-label="Clear material name"
               >
                 <Icon name="close" className="text-base" />
               </button>
@@ -436,105 +441,161 @@ export default function MaterialWizard({ onAddItems }) {
                 onMouseLeave={() => setHighlightedIndex(-1)}
                 className="max-h-72 overflow-y-auto divide-y divide-slate-200/50 dark:divide-slate-700/40"
               >
-                {/* Wilsonart Segment */}
-                {searchResult.wilsonart.length > 0 && (
-                  <div>
-                    <div className="sticky top-0 z-10 px-3.5 py-1.5 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-700/60 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-                        Wilsonart Standards ({searchResult.wilsonart.length})
-                      </span>
-                      <span className="text-slate-400 font-normal lowercase tracking-normal">351 catalog items</span>
-                    </div>
-                    {searchResult.wilsonart.map((item) => {
-                      const isHighlighted = typeof item.globalIndex === 'number' && item.globalIndex >= 0 && item.globalIndex === highlightedIndex;
-                      return (
-                        <div
-                          key={`wilsonart-${item.label}`}
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            handleSelectSuggestion(item.label);
-                          }}
-                          onMouseEnter={() => setHighlightedIndex(item.globalIndex)}
-                          className={`px-3.5 py-2.5 cursor-pointer flex items-center justify-between transition-colors ${
-                            isHighlighted
-                              ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 font-semibold'
-                              : 'hover:bg-black/5 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                              isHighlighted ? 'bg-blue-600 text-white shadow-sm' : 'neu-card-sm text-slate-500 dark:text-slate-400'
-                            }`}>
-                              <Icon name="format_paint" className="text-sm" />
-                            </div>
-                            <div className="min-w-0 truncate">
-                              <div className="text-sm truncate">
-                                {item.label}
-                              </div>
-                              <div className="text-[11px] font-normal text-slate-400 dark:text-slate-500 truncate">
-                                Wilsonart Design: <span className="font-medium text-slate-600 dark:text-slate-300">{item.name}</span>
-                              </div>
-                            </div>
-                          </div>
-                          <span className="ml-3 text-xs font-mono font-semibold px-2.5 py-1 rounded-md neu-pressed text-slate-700 dark:text-slate-300 whitespace-nowrap flex-shrink-0">
-                            #{item.number}
+                {(() => {
+                  const renderCorianSegment = () =>
+                    searchResult.corian.length > 0 && (
+                      <div key="seg-corian">
+                        <div className="sticky top-0 z-10 px-3.5 py-1.5 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-700/60 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-purple-600"></span>
+                            Corian Solid Surface ({searchResult.corian.length})
                           </span>
+                          <span className="text-slate-400 font-normal lowercase tracking-normal">99 catalog items</span>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                        {searchResult.corian.map((item) => {
+                          const isHighlighted = typeof item.globalIndex === 'number' && item.globalIndex >= 0 && item.globalIndex === highlightedIndex;
+                          return (
+                            <div
+                              key={`corian-${item.label}`}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                handleSelectSuggestion(item.label);
+                              }}
+                              onMouseEnter={() => setHighlightedIndex(item.globalIndex)}
+                              className={`px-3.5 py-2.5 cursor-pointer flex items-center justify-between transition-colors ${
+                                isHighlighted
+                                  ? 'bg-purple-500/15 text-purple-600 dark:text-purple-300 font-semibold'
+                                  : 'hover:bg-black/5 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                                  isHighlighted ? 'bg-purple-600 text-white shadow-sm' : 'neu-card-sm text-slate-500 dark:text-slate-400'
+                                }`}>
+                                  <Icon name="layers" className="text-sm" />
+                                </div>
+                                <div className="min-w-0 truncate">
+                                  <div className="text-sm truncate">
+                                    {item.label}
+                                  </div>
+                                  <div className="text-[11px] font-normal text-slate-400 dark:text-slate-500 truncate">
+                                    Corian {item.collection}: <span className="font-medium text-slate-600 dark:text-slate-300">{item.name}</span>
+                                  </div>
+                                </div>
+                              </div>
+                              <span className="ml-3 text-xs font-mono font-semibold px-2.5 py-1 rounded-md neu-pressed text-slate-700 dark:text-slate-300 whitespace-nowrap flex-shrink-0">
+                                {item.number}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
 
-                {/* Formica Segment */}
-                {searchResult.formica.length > 0 && (
-                  <div>
-                    <div className="sticky top-0 z-10 px-3.5 py-1.5 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-700/60 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-                        Formica Standards ({searchResult.formica.length})
-                      </span>
-                      <span className="text-slate-400 font-normal lowercase tracking-normal">343 catalog items</span>
-                    </div>
-                    {searchResult.formica.map((item) => {
-                      const isHighlighted = typeof item.globalIndex === 'number' && item.globalIndex >= 0 && item.globalIndex === highlightedIndex;
-                      return (
-                        <div
-                          key={`formica-${item.label}`}
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            handleSelectSuggestion(item.label);
-                          }}
-                          onMouseEnter={() => setHighlightedIndex(item.globalIndex)}
-                          className={`px-3.5 py-2.5 cursor-pointer flex items-center justify-between transition-colors ${
-                            isHighlighted
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold'
-                              : 'hover:bg-black/5 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                              isHighlighted ? 'bg-emerald-600 text-white shadow-sm' : 'neu-card-sm text-slate-500 dark:text-slate-400'
-                            }`}>
-                              <Icon name="palette" className="text-sm" />
-                            </div>
-                            <div className="min-w-0 truncate">
-                              <div className="text-sm truncate">
-                                {item.label}
-                              </div>
-                              <div className="text-[11px] font-normal text-slate-400 dark:text-slate-500 truncate">
-                                Formica Design: <span className="font-medium text-slate-600 dark:text-slate-300">{item.name}</span>
-                              </div>
-                            </div>
-                          </div>
-                          <span className="ml-3 text-xs font-mono font-semibold px-2.5 py-1 rounded-md neu-pressed text-slate-700 dark:text-slate-300 whitespace-nowrap flex-shrink-0">
-                            #{item.number}
+                  const renderWilsonartSegment = () =>
+                    searchResult.wilsonart.length > 0 && (
+                      <div key="seg-wilsonart">
+                        <div className="sticky top-0 z-10 px-3.5 py-1.5 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-700/60 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+                            Wilsonart Standards ({searchResult.wilsonart.length})
                           </span>
+                          <span className="text-slate-400 font-normal lowercase tracking-normal">351 catalog items</span>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                        {searchResult.wilsonart.map((item) => {
+                          const isHighlighted = typeof item.globalIndex === 'number' && item.globalIndex >= 0 && item.globalIndex === highlightedIndex;
+                          return (
+                            <div
+                              key={`wilsonart-${item.label}`}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                handleSelectSuggestion(item.label);
+                              }}
+                              onMouseEnter={() => setHighlightedIndex(item.globalIndex)}
+                              className={`px-3.5 py-2.5 cursor-pointer flex items-center justify-between transition-colors ${
+                                isHighlighted
+                                  ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 font-semibold'
+                                  : 'hover:bg-black/5 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                                  isHighlighted ? 'bg-blue-600 text-white shadow-sm' : 'neu-card-sm text-slate-500 dark:text-slate-400'
+                                }`}>
+                                  <Icon name="format_paint" className="text-sm" />
+                                </div>
+                                <div className="min-w-0 truncate">
+                                  <div className="text-sm truncate">
+                                    {item.label}
+                                  </div>
+                                  <div className="text-[11px] font-normal text-slate-400 dark:text-slate-500 truncate">
+                                    Wilsonart Design: <span className="font-medium text-slate-600 dark:text-slate-300">{item.name}</span>
+                                  </div>
+                                </div>
+                              </div>
+                              <span className="ml-3 text-xs font-mono font-semibold px-2.5 py-1 rounded-md neu-pressed text-slate-700 dark:text-slate-300 whitespace-nowrap flex-shrink-0">
+                                #{item.number}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+
+                  const renderFormicaSegment = () =>
+                    searchResult.formica.length > 0 && (
+                      <div key="seg-formica">
+                        <div className="sticky top-0 z-10 px-3.5 py-1.5 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-700/60 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+                            Formica Standards ({searchResult.formica.length})
+                          </span>
+                          <span className="text-slate-400 font-normal lowercase tracking-normal">343 catalog items</span>
+                        </div>
+                        {searchResult.formica.map((item) => {
+                          const isHighlighted = typeof item.globalIndex === 'number' && item.globalIndex >= 0 && item.globalIndex === highlightedIndex;
+                          return (
+                            <div
+                              key={`formica-${item.label}`}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                handleSelectSuggestion(item.label);
+                              }}
+                              onMouseEnter={() => setHighlightedIndex(item.globalIndex)}
+                              className={`px-3.5 py-2.5 cursor-pointer flex items-center justify-between transition-colors ${
+                                isHighlighted
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold'
+                                  : 'hover:bg-black/5 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                                  isHighlighted ? 'bg-emerald-600 text-white shadow-sm' : 'neu-card-sm text-slate-500 dark:text-slate-400'
+                                }`}>
+                                  <Icon name="palette" className="text-sm" />
+                                </div>
+                                <div className="min-w-0 truncate">
+                                  <div className="text-sm truncate">
+                                    {item.label}
+                                  </div>
+                                  <div className="text-[11px] font-normal text-slate-400 dark:text-slate-500 truncate">
+                                    Formica Design: <span className="font-medium text-slate-600 dark:text-slate-300">{item.name}</span>
+                                  </div>
+                                </div>
+                              </div>
+                              <span className="ml-3 text-xs font-mono font-semibold px-2.5 py-1 rounded-md neu-pressed text-slate-700 dark:text-slate-300 whitespace-nowrap flex-shrink-0">
+                                #{item.number}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+
+                  return category === 'solid_surface'
+                    ? [renderCorianSegment(), renderWilsonartSegment(), renderFormicaSegment()]
+                    : [renderWilsonartSegment(), renderFormicaSegment(), renderCorianSegment()];
+                })()}
               </div>
             </div>
           )}
@@ -542,7 +603,7 @@ export default function MaterialWizard({ onAddItems }) {
 
         {/* Recent / Preset Chips Bar */}
         <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mr-1">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mr-1">
             Recents:
           </span>
           {recentMaterials.map((mat) => (
@@ -578,10 +639,10 @@ export default function MaterialWizard({ onAddItems }) {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Thickness Selector */}
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+                <span id="wizard-thickness-label" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Finished Thickness
-                </label>
-                <div className="flex flex-wrap gap-1.5">
+                </span>
+                <div role="group" aria-labelledby="wizard-thickness-label" className="flex flex-wrap gap-1.5">
                   {['1/4"', '1/2"', '3/4"', '1"', '1 1/8"'].map((t) => (
                     <button
                       key={t}
@@ -625,10 +686,10 @@ export default function MaterialWizard({ onAddItems }) {
 
               {/* Layup Faces Selector */}
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+                <span id="wizard-sides-label" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Layup Faces (Sides)
-                </label>
-                <div className="flex flex-wrap gap-1.5">
+                </span>
+                <div role="group" aria-labelledby="wizard-sides-label" className="flex flex-wrap gap-1.5">
                   {[
                     { id: '2S', label: '2S (Good 2 Sides)' },
                     { id: '1S', label: '1S (Face + Backer)' },
@@ -655,7 +716,7 @@ export default function MaterialWizard({ onAddItems }) {
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-200 font-geometric">
                   MATERIAL MATRIX (SHEET QUANTITIES)
                 </span>
-                <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                <span className="text-[11px] text-slate-600 dark:text-slate-400">
                   Enter sheet counts directly in matrix cells
                 </span>
               </div>
@@ -687,10 +748,11 @@ export default function MaterialWizard({ onAddItems }) {
                               <button
                                 type="button"
                                 onClick={() => adjustMatrixCell(row.key, sub, -1)}
-                                className="w-5 h-5 rounded neu-btn flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                                className="w-6 h-6 rounded neu-btn flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                                 title="Decrease"
+                                aria-label={`Decrease ${row.label} ${sub} quantity`}
                               >
-                                <Icon name="remove" className="text-[12px]" />
+                                <Icon name="remove" className="text-xs" />
                               </button>
                               <input
                                 id={`matrix-qty-${row.key}-${sub.toLowerCase()}`}
@@ -706,10 +768,11 @@ export default function MaterialWizard({ onAddItems }) {
                               <button
                                 type="button"
                                 onClick={() => adjustMatrixCell(row.key, sub, 1)}
-                                className="w-5 h-5 rounded neu-btn flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                                className="w-6 h-6 rounded neu-btn flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                                 title="Increase"
+                                aria-label={`Increase ${row.label} ${sub} quantity`}
                               >
-                                <Icon name="add" className="text-[12px]" />
+                                <Icon name="add" className="text-xs" />
                               </button>
                             </div>
                           </td>
@@ -738,10 +801,11 @@ export default function MaterialWizard({ onAddItems }) {
                             <button
                               type="button"
                               onClick={() => adjustMatrixCell('custom', sub, -1)}
-                              className="w-5 h-5 rounded neu-btn flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                              className="w-6 h-6 rounded neu-btn flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                               title="Decrease"
+                              aria-label={`Decrease Custom ${sub} quantity`}
                             >
-                              <Icon name="remove" className="text-[12px]" />
+                              <Icon name="remove" className="text-xs" />
                             </button>
                             <input
                               id={`matrix-qty-custom-${sub.toLowerCase()}`}
@@ -757,10 +821,11 @@ export default function MaterialWizard({ onAddItems }) {
                             <button
                               type="button"
                               onClick={() => adjustMatrixCell('custom', sub, 1)}
-                              className="w-5 h-5 rounded neu-btn flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                              className="w-6 h-6 rounded neu-btn flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                               title="Increase"
+                              aria-label={`Increase Custom ${sub} quantity`}
                             >
-                              <Icon name="add" className="text-[12px]" />
+                              <Icon name="add" className="text-xs" />
                             </button>
                           </div>
                         </td>
@@ -790,10 +855,10 @@ export default function MaterialWizard({ onAddItems }) {
           <div className="neu-card-sm p-4 space-y-4">
             {/* Laminate Sheet Size Selector */}
             <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+              <span id="wizard-loose-size-label" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                 Laminate Sheet Size
-              </label>
-              <div className="flex flex-wrap items-center gap-1.5">
+              </span>
+              <div role="group" aria-labelledby="wizard-loose-size-label" className="flex flex-wrap items-center gap-1.5">
                 {['4x8', '5x10', '5x12', '61x109'].map((sz) => (
                   <button
                     key={sz}
@@ -847,6 +912,7 @@ export default function MaterialWizard({ onAddItems }) {
                     onClick={() => setLooseQty((prev) => Math.max(1, prev - 1))}
                     className="w-8 h-8 rounded-lg neu-btn flex items-center justify-center text-slate-600 dark:text-slate-300"
                     title="Decrease quantity"
+                    aria-label="Decrease loose laminate quantity"
                   >
                     <Icon name="remove" className="text-base" />
                   </button>
@@ -868,6 +934,7 @@ export default function MaterialWizard({ onAddItems }) {
                     onClick={() => setLooseQty((prev) => prev + 1)}
                     className="w-8 h-8 rounded-lg neu-btn flex items-center justify-center text-slate-600 dark:text-slate-300"
                     title="Increase quantity"
+                    aria-label="Increase loose laminate quantity"
                   >
                     <Icon name="add" className="text-base" />
                   </button>
@@ -892,10 +959,10 @@ export default function MaterialWizard({ onAddItems }) {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Thickness Selector */}
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                <span id="wizard-solid-thickness-label" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Solid Surface Thickness
-                </label>
-                <div className="flex flex-wrap gap-1.5">
+                </span>
+                <div role="group" aria-labelledby="wizard-solid-thickness-label" className="flex flex-wrap gap-1.5">
                   {['1/4"', '1/2"', '3/4"'].map((t) => (
                     <button
                       key={t}
@@ -913,10 +980,10 @@ export default function MaterialWizard({ onAddItems }) {
 
               {/* Sheet Size Selector */}
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                <span id="wizard-solid-size-label" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Standard Slab / Sheet Size
-                </label>
-                <div className="flex flex-wrap gap-1.5">
+                </span>
+                <div role="group" aria-labelledby="wizard-solid-size-label" className="flex flex-wrap gap-1.5">
                   {['30x144', '36x144', '4x8'].map((sz) => (
                     <button
                       key={sz}
@@ -971,6 +1038,7 @@ export default function MaterialWizard({ onAddItems }) {
                     onClick={() => setSolidQty((prev) => Math.max(1, prev - 1))}
                     className="w-8 h-8 rounded-lg neu-btn flex items-center justify-center text-slate-600 dark:text-slate-300"
                     title="Decrease quantity"
+                    aria-label="Decrease solid surface quantity"
                   >
                     <Icon name="remove" className="text-base" />
                   </button>
@@ -992,6 +1060,7 @@ export default function MaterialWizard({ onAddItems }) {
                     onClick={() => setSolidQty((prev) => prev + 1)}
                     className="w-8 h-8 rounded-lg neu-btn flex items-center justify-center text-slate-600 dark:text-slate-300"
                     title="Increase quantity"
+                    aria-label="Increase solid surface quantity"
                   >
                     <Icon name="add" className="text-base" />
                   </button>

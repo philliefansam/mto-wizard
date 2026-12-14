@@ -1,10 +1,14 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import Icon from './Icon';
 
 const ToastContext = createContext(null);
 
+const supportsNativePopover =
+  typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
+
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
+  const popoverRef = useRef(null);
 
   const showToast = useCallback(({ title, message, type = 'success', duration = 3500 }) => {
     const id = Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
@@ -21,22 +25,39 @@ export function ToastProvider({ children }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  useEffect(() => {
+    const el = popoverRef.current;
+    if (!el || !supportsNativePopover || typeof el.showPopover !== 'function') return;
+    try {
+      if (toasts.length > 0 && !el.matches(':popover-open')) {
+        el.showPopover();
+      } else if (toasts.length === 0 && el.matches(':popover-open')) {
+        el.hidePopover();
+      }
+    } catch {}
+  }, [toasts.length]);
+
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
 
-      {/* Floating Toast Container */}
+      {/* Floating Toast Container (promoted to top-layer via popover="manual" when supported) */}
       <div
+        ref={popoverRef}
+        popover={supportsNativePopover ? 'manual' : undefined}
         role="region"
         aria-label="Notifications"
-        className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none p-3 sm:p-0 no-print"
+        className={`${
+          supportsNativePopover
+            ? 'toast-popover-region'
+            : 'fixed bottom-5 right-5 z-50 max-w-sm w-full p-3 sm:p-0 flex flex-col gap-2.5'
+        } pointer-events-none no-print`}
         aria-live="polite"
       >
         {toasts.map((toast) => {
           const isSuccess = toast.type === 'success';
           const isError = toast.type === 'error';
           const isWarning = toast.type === 'warning';
-          const isInfo = toast.type === 'info' || (!isSuccess && !isError && !isWarning);
 
           return (
             <div
@@ -89,8 +110,9 @@ export function ToastProvider({ children }) {
               <button
                 type="button"
                 onClick={() => removeToast(toast.id)}
-                className="shrink-0 p-1 -mr-1 -mt-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                className="shrink-0 p-1 -mr-1 -mt-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
                 title="Dismiss"
+                aria-label="Dismiss notification"
               >
                 <Icon name="close" className="text-base" />
               </button>

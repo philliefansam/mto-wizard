@@ -233,6 +233,10 @@ export function nestPartsLocal(parts, stockSheet = { width: 48, length: 96 }, op
         length: Number(p.length),
         width: Number(p.width),
         grainLocked: Boolean(p.grainLocked),
+        shaped: Boolean(p.shaped),
+        outlinePath: p.outlinePath || '',
+        cutoutPaths: Array.isArray(p.cutoutPaths) ? p.cutoutPaths : [],
+        pocketPaths: Array.isArray(p.pocketPaths) ? p.pocketPaths : [],
         material: p.material,
       });
     }
@@ -324,6 +328,10 @@ export function nestPartsLocal(parts, stockSheet = { width: 48, length: 96 }, op
           h: partH,
           rotated: shouldRotate,
           grainLocked: part.grainLocked,
+          shaped: part.shaped,
+          outlinePath: part.outlinePath,
+          cutoutPaths: part.cutoutPaths,
+          pocketPaths: part.pocketPaths,
         });
 
         // Guillotine split: split along the shorter residual axis
@@ -389,6 +397,10 @@ export function nestPartsLocal(parts, stockSheet = { width: 48, length: 96 }, op
         h: partH,
         rotated: shouldRotate,
         grainLocked: part.grainLocked,
+        shaped: part.shaped,
+        outlinePath: part.outlinePath,
+        cutoutPaths: part.cutoutPaths,
+        pocketPaths: part.pocketPaths,
       });
 
       const remainingW = targetRect.w - partW - kerf;

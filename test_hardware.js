@@ -289,6 +289,16 @@ async function run() {
     const demoBtn = btns.find(b => b.textContent.trim().endsWith('Demo') || b.title?.includes('Demo'));
     if (demoBtn) demoBtn.click();
   });
+  await new Promise(r => setTimeout(r, 250));
+
+  // Confirm overwriting existing hardware item in the native confirmation dialog
+  await page.evaluate(() => {
+    const dlg = document.querySelector('dialog[open]');
+    if (dlg) {
+      const confirmBtn = Array.from(dlg.querySelectorAll('button')).find(b => b.textContent.includes('Load Demo'));
+      if (confirmBtn) confirmBtn.click();
+    }
+  });
   await new Promise(r => setTimeout(r, 500));
 
   const summaryCheck = await page.evaluate(() => {
