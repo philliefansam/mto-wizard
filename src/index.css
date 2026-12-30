@@ -165,6 +165,94 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   color: #ffffff !important;
 }
 
+/* Tactile SVG Icon Hover & Active Micro-Animations */
+svg.mto-icon {
+  fill: currentColor;
+  fill-opacity: 0;
+  transform-origin: center;
+  transition:
+    transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+    stroke-width 0.18s ease,
+    fill-opacity 0.18s ease,
+    color 0.18s ease,
+    opacity 0.18s ease;
+}
+
+svg.mto-icon [fill="currentColor"] {
+  fill-opacity: 1;
+}
+
+/* Open-stroke icons stay unfilled so paths never form stray fill chords */
+svg.mto-icon:is(
+  [data-icon="add"],
+  [data-icon="arrow_forward"],
+  [data-icon="autorenew"],
+  [data-icon="check"],
+  [data-icon="chevron_left"],
+  [data-icon="chevron_right"],
+  [data-icon="close"],
+  [data-icon="crop_rotate"],
+  [data-icon="expand_less"],
+  [data-icon="expand_more"],
+  [data-icon="playlist_add"],
+  [data-icon="refresh"],
+  [data-icon="remove"],
+  [data-icon="restart_alt"],
+  [data-icon="tune"]
+) {
+  fill: none !important;
+}
+
+svg.mto-icon.mto-icon-filled,
+.neu-icon-btn.active svg.mto-icon,
+.neu-icon-btn.neu-btn-active svg.mto-icon,
+.neu-btn.active svg.mto-icon,
+.neu-btn.neu-btn-active svg.mto-icon {
+  fill-opacity: 0.48;
+}
+
+:is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover:not(:disabled):not(.active):not(.neu-btn-active) svg.mto-icon:not(.animate-spin) {
+  fill-opacity: 0.48;
+  stroke-width: 2.35;
+  transform: scale(1.12);
+}
+
+:is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover:not(:disabled):not(.active):not(.neu-btn-active) svg.mto-icon.mto-icon-filled:not(.animate-spin) {
+  fill-opacity: 0.58;
+}
+
+:is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover:not(:disabled):not(.active):not(.neu-btn-active) svg.mto-icon[data-icon="restart_alt"]:not(.animate-spin) {
+  transform: scale(1.12) rotate(-45deg);
+}
+
+:is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover:not(:disabled):not(.active):not(.neu-btn-active) svg.mto-icon:is([data-icon="autorenew"], [data-icon="refresh"], [data-icon="crop_rotate"], [data-icon="add"], [data-icon="close"]):not(.animate-spin) {
+  transform: scale(1.12) rotate(90deg);
+}
+
+:is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover:not(:disabled):not(.active):not(.neu-btn-active) svg.mto-icon:is([data-icon="dark_mode"], [data-icon="light_mode"], [data-icon="brightness_auto"], [data-icon="science"], [data-icon="palette"], [data-icon="construction"], [data-icon="format_paint"]):not(.animate-spin) {
+  transform: scale(1.12) rotate(-12deg);
+}
+
+:is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover:not(:disabled):not(.active):not(.neu-btn-active) svg.mto-icon:is([data-icon="delete"], [data-icon="delete_sweep"]):not(.animate-spin) {
+  transform: scale(1.12) rotate(-8deg);
+}
+
+:is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover:not(:disabled):not(.active):not(.neu-btn-active) svg.mto-icon:is([data-icon="upload_file"], [data-icon="cloud_upload"], [data-icon="expand_less"]):not(.animate-spin) {
+  transform: scale(1.1) translateY(-1.5px);
+}
+
+:is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover:not(:disabled):not(.active):not(.neu-btn-active) svg.mto-icon[data-icon="expand_more"]:not(.animate-spin) {
+  transform: scale(1.1) translateY(1.5px);
+}
+
+:is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover:not(:disabled):not(.active):not(.neu-btn-active) svg.mto-icon:is([data-icon="arrow_forward"], [data-icon="chevron_right"]):not(.animate-spin) {
+  transform: scale(1.08) translateX(2px);
+}
+
+:is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover:not(:disabled):not(.active):not(.neu-btn-active) svg.mto-icon[data-icon="chevron_left"]:not(.animate-spin) {
+  transform: scale(1.08) translateX(-2px);
+}
+
 /* Prevent scroll chaining from modal dialogs and backdrops to underlying page */
 dialog:modal {
   overscroll-behavior: contain;
@@ -216,8 +304,12 @@ dialog::backdrop {
   }
   .neu-btn,
   .neu-icon-btn,
-  .neu-btn-primary {
+  .neu-btn-primary,
+  svg.mto-icon {
     transition: none !important;
+  }
+  :is(button, a, .neu-icon-btn, .neu-btn, .neu-btn-primary, .group.cursor-pointer):hover svg.mto-icon:not(.animate-spin) {
+    transform: none !important;
   }
 }
 

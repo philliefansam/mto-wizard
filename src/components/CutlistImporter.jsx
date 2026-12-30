@@ -50,6 +50,7 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
   });
   const lastNonZeroWasteRef = useRef(10);
   const [pendingPush, setPendingPush] = useState(null);
+  const [grainRenestPrompt, setGrainRenestPrompt] = useState(null);
 
   useEffect(() => {
     if (wastePercent > 0) {
@@ -64,10 +65,62 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
   // Active Nest Preview Modal State
   const [previewNest, setPreviewNest] = useState(null);
 
+  // Apply material-level No Grain overrides to parseResult parts and clear dirty flags
+  const applyGrainOverridesToParseResult = (overridesMap) => {
+    const mats = Object.keys(overridesMap || {});
+    if (mats.length === 0) return;
+
+    setParseResult((prev) => {
+      if (!prev) return prev;
+      const updatedParts = (prev.parts || []).map((p) =>
+        p.material in overridesMap ? { ...p, grainLocked: !overridesMap[p.material] } : p
+      );
+      const updatedGroups = (prev.materialGroups || []).map((grp) => {
+        if (!(grp.material in overridesMap)) return grp;
+        const locked = !overridesMap[grp.material];
+        return {
+          ...grp,
+          parts: grp.parts.map((p) => ({ ...p, grainLocked: locked })),
+        };
+      });
+      return {
+        ...prev,
+        parts: updatedParts,
+        materialGroups: updatedGroups,
+      };
+    });
+
+    setGroupConfigs((prev) => {
+      const next = { ...prev };
+      mats.forEach((mat) => {
+        if (next[mat]) {
+          next[mat] = { ...next[mat], grainDirty: false };
+        }
+      });
+      return next;
+    });
+
+    const anyStillDirty = Object.entries(groupConfigs).some(
+      ([mat, cfg]) => !(mat in overridesMap) && cfg?.grainDirty
+    );
+    setHasPendingRenest(anyStillDirty);
+  };
+
   // Trigger explicit re-nest calculation with visual feedback
   const handleRenest = (overrideMode = null, overrideWaste = null) => {
     const activeMode = overrideMode || bufferMode;
     const activeWaste = overrideWaste !== null ? overrideWaste : wastePercent;
+
+    const dirtyOverrides = {};
+    Object.entries(groupConfigs).forEach(([mat, cfg]) => {
+      if (cfg?.grainDirty) {
+        dirtyOverrides[mat] = Boolean(cfg.noGrain);
+      }
+    });
+    if (Object.keys(dirtyOverrides).length > 0) {
+      applyGrainOverridesToParseResult(dirtyOverrides);
+    }
+
     setIsRenesting(true);
     setTimeout(() => {
       setNestTrigger((c) => c + 1);
@@ -122,66 +175,101 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
 
   // Setup group configs from parsed result, preserving any existing customizations
   const applyParsedResult = (res, pncMeta = null) => {
-    setParseResult(res);
-    setLoadedPnc(pncMeta);
     setExpandedGroup(null);
     setHasPendingRenest(false);
+    setGrainRenestPrompt(null);
     setNestTrigger((c) => c + 1);
 
     if (res.success && res.materialGroups) {
-      setGroupConfigs((prevConfigs = {}) => {
-        const nextConfigs = {};
-        res.materialGroups.forEach((grp) => {
-          const mat = grp.material;
-          const prev = prevConfigs[mat];
-          const detectedSub = detectSubstrateFromName(mat);
-          const parsedThickDec = parseThicknessFromName(mat) || grp.thickness;
-          const thickStr = formatThicknessFraction(parsedThickDec);
+      const grainOverridesToApply = {};
+      const nextConfigs = {};
 
-          let initialCategory = prev?.category || 'laid_up_2s';
-          if (!prev?.category) {
-            const lowerMat = mat.toLowerCase();
-            if (
-              detectedSub === 'SS' ||
-              lowerMat.includes('solid surface') ||
-              lowerMat.includes('corian') ||
-              lowerMat.includes('hi-macs') ||
-              lowerMat.includes('staron')
-            ) {
-              initialCategory = 'solid_surface';
-            } else if (lowerMat.includes('loose')) {
-              initialCategory = 'loose';
-            } else if (
-              !lowerMat.includes('2s') &&
-              (lowerMat.includes('1s') ||
-                lowerMat.includes('bkr') ||
-                lowerMat.includes('backer') ||
-                lowerMat.includes('mcp') ||
-                lowerMat.includes('wmcp') ||
-                lowerMat.includes('bmcp'))
-            ) {
-              initialCategory = 'laid_up_1s';
-            }
+      res.materialGroups.forEach((grp) => {
+        const mat = grp.material;
+        const prev = groupConfigs[mat];
+        const detectedSub = detectSubstrateFromName(mat);
+        const parsedThickDec = parseThicknessFromName(mat) || grp.thickness;
+        const thickStr = formatThicknessFraction(parsedThickDec);
+
+        let initialCategory = prev?.category || 'laid_up_2s';
+        if (!prev?.category) {
+          const lowerMat = mat.toLowerCase();
+          if (
+            detectedSub === 'SS' ||
+            lowerMat.includes('solid surface') ||
+            lowerMat.includes('corian') ||
+            lowerMat.includes('hi-macs') ||
+            lowerMat.includes('staron')
+          ) {
+            initialCategory = 'solid_surface';
+          } else if (lowerMat.includes('loose')) {
+            initialCategory = 'loose';
+          } else if (
+            !lowerMat.includes('2s') &&
+            (lowerMat.includes('1s') ||
+              lowerMat.includes('bkr') ||
+              lowerMat.includes('backer') ||
+              lowerMat.includes('mcp') ||
+              lowerMat.includes('wmcp') ||
+              lowerMat.includes('bmcp'))
+          ) {
+            initialCategory = 'laid_up_1s';
           }
+        }
 
-          // Use sheet size specified in PNC or preserve previous user selection
-          const autoSheetSize = prev?.sheetSize || grp.defaultSheetSize || stockSheetSize;
+        const autoSheetSize = prev?.sheetSize || grp.defaultSheetSize || stockSheetSize;
+        const defaultNoGrain = grp.parts.every((p) => !p.grainLocked);
+        const resolvedNoGrain = prev?.noGrain !== undefined ? prev.noGrain : defaultNoGrain;
 
-          nextConfigs[mat] = {
-            selected: prev !== undefined ? prev.selected : true,
-            sheetSize: autoSheetSize,
-            category: initialCategory,
-            substrate: prev?.substrate || (initialCategory === 'solid_surface' ? 'SS' : detectedSub),
-            thickness: prev?.thickness || thickStr,
-            faceLaminate: prev?.faceLaminate || '',
-            backLaminate: prev?.backLaminate || '',
-            sameOnBothSides: prev?.sameOnBothSides !== undefined ? prev.sameOnBothSides : true,
-            backerType: prev?.backerType || (detectedSub === 'WMCP' || mat.toUpperCase().includes('MCP') ? 'WMCP' : 'Standard Backer'),
-            customOverrideText: prev?.customOverrideText || null,
-          };
-        });
-        return nextConfigs;
+        if (resolvedNoGrain !== defaultNoGrain) {
+          grainOverridesToApply[mat] = resolvedNoGrain;
+        }
+
+        nextConfigs[mat] = {
+          selected: prev !== undefined ? prev.selected : true,
+          sheetSize: autoSheetSize,
+          category: initialCategory,
+          substrate: prev?.substrate || (initialCategory === 'solid_surface' ? 'SS' : detectedSub),
+          thickness: prev?.thickness || thickStr,
+          faceLaminate: prev?.faceLaminate || '',
+          backLaminate: prev?.backLaminate || '',
+          sameOnBothSides: prev?.sameOnBothSides !== undefined ? prev.sameOnBothSides : true,
+          backerType: prev?.backerType || (detectedSub === 'WMCP' || mat.toUpperCase().includes('MCP') ? 'WMCP' : 'Standard Backer'),
+          customOverrideText: prev?.customOverrideText || null,
+          noGrain: resolvedNoGrain,
+          defaultNoGrain,
+          grainDirty: false,
+        };
       });
+
+      const overrideKeys = Object.keys(grainOverridesToApply);
+      if (overrideKeys.length > 0) {
+        const syncedParts = (res.parts || []).map((p) =>
+          p.material in grainOverridesToApply
+            ? { ...p, grainLocked: !grainOverridesToApply[p.material] }
+            : p
+        );
+        const syncedGroups = res.materialGroups.map((grp) =>
+          grp.material in grainOverridesToApply
+            ? {
+                ...grp,
+                parts: grp.parts.map((p) => ({
+                  ...p,
+                  grainLocked: !grainOverridesToApply[grp.material],
+                })),
+              }
+            : grp
+        );
+        setParseResult({ ...res, parts: syncedParts, materialGroups: syncedGroups });
+      } else {
+        setParseResult(res);
+      }
+
+      setLoadedPnc(pncMeta);
+      setGroupConfigs(nextConfigs);
+    } else {
+      setParseResult(res);
+      setLoadedPnc(pncMeta);
     }
   };
 
@@ -438,23 +526,108 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
     setLaminateModalGroup(mat);
   };
 
+  // Toggle per-material No Grain flag and prompt user to re-nest
+  const handleToggleMaterialNoGrain = (mat, nextNoGrain) => {
+    setGroupConfigs((prev) => ({
+      ...prev,
+      [mat]: {
+        ...prev[mat],
+        noGrain: nextNoGrain,
+        grainDirty: true,
+      },
+    }));
+    setHasPendingRenest(true);
+    setGrainRenestPrompt({ material: mat, noGrain: nextNoGrain });
+  };
+
   // Save Laminate Configuration from Modal
   const handleSaveLaminateModal = (updatedData) => {
     if (!laminateModalGroup) return;
+    const targetMat = laminateModalGroup;
+    const prevNoGrain = Boolean(groupConfigs[targetMat]?.noGrain);
+    const hasGrainChange =
+      typeof updatedData.noGrain === 'boolean' && updatedData.noGrain !== prevNoGrain;
+
     setGroupConfigs((prev) => {
-      const prevGroup = prev[laminateModalGroup] || {};
+      const prevGroup = prev[targetMat] || {};
       return {
         ...prev,
-        [laminateModalGroup]: {
+        [targetMat]: {
           ...prevGroup,
           ...updatedData,
+          ...(hasGrainChange ? { grainDirty: true } : {}),
         },
       };
     });
+
+    if (hasGrainChange) {
+      setHasPendingRenest(true);
+      setTimeout(() => {
+        setGrainRenestPrompt({ material: targetMat, noGrain: updatedData.noGrain });
+      }, 0);
+    }
+
     showToast({
       type: 'success',
       title: 'Laminate Assigned',
-      message: `Assigned laminate for ${laminateModalGroup}.`,
+      message: `Assigned laminate for ${targetMat}.`,
+    });
+  };
+
+  // Delete an imported material group from the cutlist, nest, and synced MTO items
+  const handleDeleteMaterialGroup = (material) => {
+    if (!parseResult) return;
+
+    const currentSourceFile = loadedPnc?.fileName || 'cv-text';
+    const nextGroups = (parseResult.materialGroups || []).filter((grp) => grp.material !== material);
+    const nextParts = (parseResult.parts || []).filter((p) => p.material !== material);
+
+    if (nextGroups.length === 0) {
+      setParseResult(null);
+      setLoadedPnc(null);
+      setGroupConfigs({});
+      setHasPendingRenest(false);
+    } else {
+      setParseResult({
+        ...parseResult,
+        parts: nextParts,
+        materialGroups: nextGroups,
+        totalParsed: nextParts.length,
+      });
+      setGroupConfigs((prev) => {
+        const next = { ...prev };
+        delete next[material];
+        const anyDirty = Object.values(next).some((c) => c?.grainDirty);
+        setHasPendingRenest(anyDirty);
+        return next;
+      });
+    }
+
+    if (expandedGroup === material) setExpandedGroup(null);
+    if (laminateModalGroup === material) setLaminateModalGroup(null);
+    if (previewNest?.material === material) setPreviewNest(null);
+    if (grainRenestPrompt?.material === material) setGrainRenestPrompt(null);
+
+    if (setJobData) {
+      setJobData((prev) => {
+        if (!prev?.items?.length) return prev;
+        const filtered = prev.items.filter(
+          (it) =>
+            !(
+              (it.source === 'cv-pnc' || it.source === 'cv-import') &&
+              (!it.sourceFile || it.sourceFile === currentSourceFile) &&
+              it.originalMaterialTag === material
+            )
+        );
+        if (filtered.length === prev.items.length) return prev;
+        return { ...prev, items: filtered };
+      });
+    }
+
+    showToast({
+      type: 'info',
+      title: 'Material Removed',
+      message: `Removed "${material}" from cutlist & nest.`,
     });
   };
 
@@ -499,6 +672,30 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
     });
 
     setHasPendingRenest(false);
+
+    // Keep table No Grain checkbox synced with live part grain states
+    const targetGrp = (parseResult.materialGroups || []).find((g) => g.material === targetMat);
+    if (targetGrp) {
+      const allUnlocked = targetGrp.parts.every((p) => {
+        const isMatch =
+          p.id === targetPartId ||
+          (part?.originalPartId && (p.id === part.originalPartId || p.originalPartId === part.originalPartId));
+        const effectiveLocked = isMatch ? isNowLocked : Boolean(p.grainLocked);
+        return !effectiveLocked;
+      });
+      setGroupConfigs((prev) =>
+        prev[targetMat]
+          ? {
+              ...prev,
+              [targetMat]: {
+                ...prev[targetMat],
+                noGrain: allUnlocked,
+                grainDirty: false,
+              },
+            }
+          : prev
+      );
+    }
 
     if (!previewNest) {
       showToast({
@@ -566,10 +763,15 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
     const itemsToAdd = [];
     const skippedUnplaced = [];
     const groupsWithUnplaced = [];
+    const groupsWithPendingGrain = [];
 
     parseResult.materialGroups.forEach((grp) => {
       const cfg = groupConfigs[grp.material];
       if (!cfg || !cfg.selected) return;
+
+      if (cfg.grainDirty) {
+        groupsWithPendingGrain.push(grp.material);
+      }
 
       const nestRes = groupNestCalculations[grp.material];
       const sheetQty = nestRes?.bufferedSheets ?? 0;
@@ -635,11 +837,12 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
       return;
     }
 
-    if (groupsWithUnplaced.length > 0) {
+    if (groupsWithUnplaced.length > 0 || groupsWithPendingGrain.length > 0) {
       setPendingPush({
         itemsToAdd,
         currentSourceFile,
         groupsWithUnplaced,
+        groupsWithPendingGrain,
       });
       return;
     }
@@ -1155,7 +1358,7 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
                     <th scope="col" className="py-2.5 px-2">Sheet Size</th>
                     <th scope="col" className="py-2.5 px-2">Category</th>
                     <th scope="col" className="py-2.5 px-2 text-center">Nested Sheets</th>
-                    <th scope="col" className="py-2.5 px-3 text-center">Visual Nest</th>
+                    <th scope="col" className="py-2.5 px-3 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
@@ -1204,9 +1407,9 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
                                   <Icon name="palette" className="text-xs text-blue-500 opacity-60 group-hover/mat:opacity-100 transition-opacity" />
                                 </button>
 
-                                {/* Assigned Laminate Badge or Quick Assign Button */}
-                                {cfg.faceLaminate ? (
-                                  <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                                {/* Assigned Laminate Badge / Quick Assign + Per-Material No Grain Toggle */}
+                                <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                                  {cfg.faceLaminate ? (
                                     <button
                                       type="button"
                                       onClick={() => handleOpenLaminateModal(grp.material)}
@@ -1214,7 +1417,7 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
                                       title="Click to change laminate"
                                     >
                                       <Icon name="palette" className="text-xs text-blue-600 dark:text-blue-400" />
-                                      <span className="truncate max-w-[280px]">
+                                      <span className="truncate max-w-[260px]">
                                         {cfg.faceLaminate}
                                         {cfg.category === 'laid_up_2s' && !cfg.sameOnBothSides && cfg.backLaminate && cfg.backLaminate !== cfg.faceLaminate
                                           ? ` / ${cfg.backLaminate}`
@@ -1223,9 +1426,7 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
                                               : (cfg.category === 'laid_up_1s' && cfg.backerType ? ` - ${cfg.backerType}` : ''))}
                                       </span>
                                     </button>
-                                  </div>
-                                ) : (
-                                  <div className="mt-1">
+                                  ) : (
                                     <button
                                       type="button"
                                       onClick={() => handleOpenLaminateModal(grp.material)}
@@ -1235,8 +1436,40 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
                                       <Icon name="palette" className="text-[12px] text-blue-500" />
                                       <span>Assign Laminate</span>
                                     </button>
-                                  </div>
-                                )}
+                                  )}
+
+                                  <label
+                                    htmlFor={`no-grain-${safeKey}`}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer select-none transition-colors ${
+                                      cfg.noGrain
+                                        ? 'bg-emerald-100 dark:bg-emerald-950/70 border-emerald-400/70 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+                                        : 'bg-slate-100 dark:bg-slate-800/70 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-400'
+                                    }`}
+                                    title="Solid or non-directional pattern — allow 90° part rotation when nesting"
+                                  >
+                                    <input
+                                      id={`no-grain-${safeKey}`}
+                                      name={`no_grain_${safeKey}`}
+                                      type="checkbox"
+                                      checked={Boolean(cfg.noGrain)}
+                                      onChange={(e) => handleToggleMaterialNoGrain(grp.material, e.target.checked)}
+                                      className="w-3 h-3 rounded text-emerald-600 border-slate-400 focus:ring-0 cursor-pointer"
+                                    />
+                                    <span>No Grain</span>
+                                  </label>
+
+                                  {cfg.grainDirty && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRenest()}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/80 border border-amber-400/60 text-amber-800 dark:text-amber-300 text-[10px] font-bold hover:bg-amber-200 dark:hover:bg-amber-900/70 transition-colors"
+                                      title="Grain setting changed — click to re-nest now"
+                                    >
+                                      <Icon name="autorenew" className="text-[11px]" />
+                                      <span>Re-nest needed</span>
+                                    </button>
+                                  )}
+                                </div>
 
                                 <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                                   Thick: {cfg.thickness || '3/4"'} | {cfg.category === 'solid_surface' ? 'Solid Surface' : `Core: ${cfg.substrate || 'PB'}`}
@@ -1341,17 +1574,28 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
                             })()}
                           </td>
 
-                          {/* View SVG Nest Button */}
+                          {/* View SVG Nest & Remove Material Actions */}
                           <td className="py-3 px-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewNest({ nest: nestRes, material: grp.material })}
-                              className="neu-btn px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-400 inline-flex items-center gap-1.5"
-                              title="Inspect SVG nesting sheet layout"
-                            >
-                              <Icon name="visibility" className="text-base text-blue-600 dark:text-blue-400" />
-                              <span>View Nest</span>
-                            </button>
+                            <div className="inline-flex items-center justify-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewNest({ nest: nestRes, material: grp.material })}
+                                className="neu-btn px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-400 inline-flex items-center gap-1.5"
+                                title="Inspect SVG nesting sheet layout"
+                              >
+                                <Icon name="visibility" className="text-base text-blue-600 dark:text-blue-400" />
+                                <span>View Nest</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMaterialGroup(grp.material)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors inline-flex items-center justify-center"
+                                title={`Remove ${grp.material} from nest & MTO`}
+                                aria-label={`Remove ${grp.material}`}
+                              >
+                                <Icon name="delete" className="text-base" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
 
@@ -1472,13 +1716,57 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
         </div>
       )}
 
-      {/* Unplaced Parts Push Confirmation */}
+      {/* Material No Grain Re-Nest Prompt */}
+      <ConfirmDialog
+        isOpen={Boolean(grainRenestPrompt)}
+        title={
+          grainRenestPrompt?.noGrain
+            ? 'Re-Nest Without Grain Lock?'
+            : 'Re-Nest With Grain Lock?'
+        }
+        message={
+          grainRenestPrompt
+            ? grainRenestPrompt.noGrain
+              ? `"No Grain" checked for ${grainRenestPrompt.material}. All parts in this material can rotate 90° for tighter yield. Re-nest now to recalculate sheet counts?`
+              : `"No Grain" unchecked for ${grainRenestPrompt.material}. Parts in this material will be locked to grain direction. Re-nest now to recalculate sheet counts?`
+            : ''
+        }
+        confirmLabel="Re-Nest Now"
+        cancelLabel="Not Now"
+        variant="primary"
+        onConfirm={() => {
+          if (grainRenestPrompt) {
+            applyGrainOverridesToParseResult({
+              [grainRenestPrompt.material]: grainRenestPrompt.noGrain,
+            });
+            setGrainRenestPrompt(null);
+            handleRenest();
+          }
+        }}
+        onCancel={() => setGrainRenestPrompt(null)}
+      />
+
+      {/* Unplaced Parts / Pending Grain Push Confirmation */}
       <ConfirmDialog
         isOpen={Boolean(pendingPush)}
-        title="Push Takeoff With Unplaced Parts?"
+        title={
+          pendingPush?.groupsWithUnplaced?.length > 0
+            ? 'Push Takeoff With Unplaced Parts?'
+            : 'Push With Un-Applied Grain Changes?'
+        }
         message={
           pendingPush
-            ? `The following selected material groups have parts that did not fit on their stock sheets and are NOT included in sheet counts: ${pendingPush.groupsWithUnplaced.join(', ')}. Inspect View Nest to unlock grain or increase sheet size, or proceed anyway.`
+            ? [
+                pendingPush.groupsWithPendingGrain?.length > 0
+                  ? `Grain setting changed for ${pendingPush.groupsWithPendingGrain.join(', ')} without re-nesting yet.`
+                  : '',
+                pendingPush.groupsWithUnplaced?.length > 0
+                  ? `These material groups have parts that did not fit on their stock sheets and are NOT included in sheet counts: ${pendingPush.groupsWithUnplaced.join(', ')}.`
+                  : '',
+                'Re-nest or inspect View Nest first, or proceed anyway.',
+              ]
+                .filter(Boolean)
+                .join(' ')
             : ''
         }
         confirmLabel="Push Anyway"
@@ -1531,6 +1819,9 @@ export default function CutlistImporter({ onAddItems, detectedFiles, jobData, se
             sameOnBothSides: groupConfigs[laminateModalGroup]?.sameOnBothSides,
             backerType: groupConfigs[laminateModalGroup]?.backerType,
             customOverrideText: groupConfigs[laminateModalGroup]?.customOverrideText,
+            showNoGrainOption: true,
+            noGrain: Boolean(groupConfigs[laminateModalGroup]?.noGrain),
+            defaultNoGrain: Boolean(groupConfigs[laminateModalGroup]?.defaultNoGrain),
           }}
           onSave={handleSaveLaminateModal}
         />

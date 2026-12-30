@@ -128,8 +128,9 @@ export default function Icon({ name, className = '', filled = false, style = {} 
     <LucideIcon
       aria-hidden="true"
       focusable="false"
+      data-icon={name}
       strokeWidth={filled ? 2.4 : 2}
-      className={`inline-block shrink-0 w-[1em] h-[1em] ${className}`}
+      className={`mto-icon ${filled ? 'mto-icon-filled' : ''} inline-block shrink-0 w-[1em] h-[1em] ${className}`}
       style={style}
     />
   );
